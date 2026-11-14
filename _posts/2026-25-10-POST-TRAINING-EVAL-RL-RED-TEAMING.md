@@ -128,13 +128,13 @@ L'ultimo insieme è il più "cattivo". Contiene input molto diversi tra loro e v
 
 ### Cosa monitorare durante il RL
 
-Gli eval non si fanno solo alla fine. Durante il RL ci sono quattro grandezze che conviene seguire passo dopo passo, perché segnalano i problemi prima che diventino gravi.
+Durante il RL ci sono quattro grandezze che conviene seguire passo dopo passo, perché segnalano i problemi prima che diventino gravi, quindi l'eval viene di fatto effettuato durante il training.
 
 #### Quanto si allontana il modello: la divergenza KL
 
 La **divergenza KL** misura quanto due distribuzioni di probabilità sono diverse. L'avevamo incontrata [nel PPO](https://bigghis.github.io/posts/POST-TRAINING-PPO-GRPO/#un-secondo-ancoraggio-la-penalità-kl), dove serve come penalità per tenere il modello vicino a quello di partenza. Qui la usiamo come termometro: quanto il modello addestrato si è allontanato da quello iniziale?
 
-Vale 0 quando le due distribuzioni sono identiche e cresce man mano che si allontanano. Si misura in **nats** quando si calcola con il logaritmo naturale, come si fa di solito, oppure in **bit** con il logaritmo in base 2 (1 nat equivale a circa 1,44 bit). Come ordine di grandezza, il corso indica che una KL intorno a **0,1–0,2 nats** è sicura.
+Vale 0 quando le due distribuzioni sono identiche e cresce man mano che si allontanano. Si misura in **nats** quando si calcola con il logaritmo naturale, come si fa di solito, oppure in **bit** con il logaritmo in base 2 (1 nat equivale a circa 1,44 bit). Come ordine di grandezza, una KL intorno a **0,1–0,2 nats** dovrebbe essere considerata sicura.
 
 Un esempio. Chiediamo al modello *"Spiega la gravità a un bambino di 10 anni"* e guardiamo le probabilità della prima parola della risposta, prima e dopo il RL.
 
