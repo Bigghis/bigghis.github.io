@@ -10,7 +10,7 @@ mermaid: true
 math: true
 ---
 
-Negli articoli precedenti abbiamo visto come si [misura un modello](https://bigghis.github.io/posts/POST-TRAINING-EVAL-METRICHE/), come si [valuta un modello addestrato con il RL](https://bigghis.github.io/posts/POST-TRAINING-EVAL-RL-RED-TEAMING/) e come si [analizzano i suoi errori](https://bigghis.github.io/posts/POST-TRAINING-ERROR-ANALYSIS/). Adesso mettiamo tutto insieme in un caso concreto.
+Negli articoli precedenti abbiamo visto come si [misura un modello](https://bigghis.github.io/posts/POST-TRAINING-EVAL-METRICHE/), come si [valuta un modello addestrato con l'RL](https://bigghis.github.io/posts/POST-TRAINING-EVAL-RL-RED-TEAMING/) e come si [analizzano i suoi errori](https://bigghis.github.io/posts/POST-TRAINING-ERROR-ANALYSIS/). Adesso mettiamo tutto insieme in un caso concreto.
 
 Partiamo da un modello base e da un problema preciso: risolvere i problemi di matematica di [GSM8K](https://huggingface.co/datasets/openai/gsm8k){:target="_blank"}. Invece di fare un fine-tuning su dati presi a caso, lasciamo che siano gli **eval** a decidere su cosa addestrare il modello. Il ciclo è questo:
 
@@ -24,7 +24,7 @@ flowchart LR
   ReEval -->|"un altro giro"| Classify
 ```
 
-Ogni passo è accompagnato dal codice. Il codice completo è in un notebook che si può eseguire in due modi: in modalità `demo`, su CPU e senza scaricare nessun LLM, con risposte del modello simulate ma tutta l'analisi reale; oppure in modalità `hf`, con un modello vero e un fine-tuning vero, su una GPU.
+Ogni passo è accompagnato dal codice. Il codice completo è in un notebook che si può eseguire in due modi. In modalità `demo` gira su CPU senza scaricare nessun LLM: le risposte del modello sono simulate, ma tutta l'analisi è reale. In modalità `hf` usa un modello vero e un fine-tuning vero, su una GPU.
 
 [assets/notebooks/post-training-eval-error-analysis.ipynb](/assets/notebooks/post-training-eval-error-analysis.ipynb)
 
@@ -34,9 +34,9 @@ In fondo all'articolo c'è una **scheda operativa** che riassume il procedimento
 
 ### Passo 0: separare chi decide da chi misura
 
-Prima di valutare qualunque cosa bisogna decidere **su quali dati**. È una scelta che sembra banale e che invece decide se i risultati finali saranno credibili  o meno.
+Prima di valutare qualunque cosa bisogna decidere **su quali dati**. È una scelta che sembra banale e che invece decide se i risultati finali saranno credibili o meno.
 
-In questo ciclo gli eval hanno due ruoli diversi. Da una parte servono a **decidere**: guardiamo gli errori del modello e scegliamo i dati di training in base a quegli errori. Dall'altra servono a **misurare** se il modello è migliorato. Se usassimo le stesse domande per entrambe le cose, il miglioramento misurato sarebbe gonfiato: avremmo scelto i dati di training proprio per correggere quelle domande. È una forma sottile di [leakage](https://bigghis.github.io/posts/POST-TRAINING-DATI-TOKEN/#leakage-quando-gli-split-non-sono-davvero-separati), che si potrebbe chiamare "insegnare per il test".
+In questo ciclo gli eval hanno due ruoli diversi. Da una parte servono a **decidere**: guardiamo gli errori del modello e scegliamo i dati di training in base a quegli errori. Dall'altra servono a **misurare** se il modello è migliorato. Se usassimo le stesse domande per entrambe le cose, il miglioramento misurato sarebbe gonfiato: avremmo scelto i dati di training proprio per correggere quelle domande. È una forma sottile di [leakage](https://bigghis.github.io/posts/POST-TRAINING-DATI-TOKEN/#leakage-quando-gli-split-non-sono-separati), che si potrebbe chiamare "insegnare per il test".
 
 La soluzione è dividere il test set di GSM8K in due parti:
 
@@ -100,13 +100,13 @@ def is_correct(pred, gold):
     return pred is not None and gold is not None and abs(pred - gold) < 1e-3
 ```
 
-Il confronto usa una tolleranza (`1e-3`) invece dell'uguaglianza esatta, perché i numeri sono in virgola mobile: `99.0` e `99.00000001` devono contare come la stessa risposta.
+Il confronto usa una tolleranza di `1e-3` invece dell'uguaglianza esatta, perché i numeri sono in virgola mobile: `99.0` e `99.00000001` devono contare come la stessa risposta.
 
 #### Il prompt e la generazione
 
 Il prompt ha un formato fisso, `Question: ...\nAnswer:`. È importante che sia **identico** a quello che useremo nel fine-tuning: se il modello impara a rispondere dopo `Answer:`, deve trovare `Answer:` anche in valutazione.
 
-La generazione è **greedy** (`do_sample=False`), cioè deterministica: rilanciando la valutazione si ottengono le stesse risposte, e le differenze tra prima e dopo il fine-tuning dipendono dal modello, non dal caso.
+La generazione è **greedy** (`do_sample=False`), cioè deterministica. Rilanciando la valutazione si ottengono le stesse risposte, quindi le differenze tra prima e dopo il fine-tuning dipendono dal modello e non dal caso.
 
 ```python
 def build_prompt(question):
@@ -131,9 +131,9 @@ def generate_responses(model, tokenizer, questions, batch_size=16, max_new_token
     return responses
 ```
 
-`clean_response` risolve un problema tipico dei modelli base. Non sanno quando fermarsi: dopo aver risposto continuano a scrivere, inventando un nuovo problema e la sua soluzione (*"The answer is 94. [Question] A certain school has 1000 students..."*). Senza tagliare, l'ultimo numero estratto sarebbe quello del problema inventato.
+`clean_response` risolve un problema tipico dei modelli base. Non sanno quando fermarsi: dopo aver risposto continuano a scrivere, inventando un nuovo problema e la sua soluzione, come in *"The answer is 94. [Question] A certain school has 1000 students..."*. Senza tagliare, l'ultimo numero estratto sarebbe quello del problema inventato.
 
-Il padding a sinistra serve perché il modello genera continuando dall'ultimo token: se il padding fosse a destra, per le domande più corte il modello dovrebbe continuare dopo una serie di token vuoti (lo avevamo visto parlando di [batching e padding](https://bigghis.github.io/posts/POST-TRAINING-DATI-TOKEN/#batching-e-padding)).
+Il padding a sinistra serve perché il modello genera continuando dall'ultimo token: se il padding fosse a destra, per le domande più corte il modello dovrebbe continuare dopo una serie di token vuoti. Lo avevamo visto parlando di [batching e padding](https://bigghis.github.io/posts/POST-TRAINING-DATI-TOKEN/#batching-e-padding).
 
 #### La funzione di valutazione
 
@@ -153,7 +153,7 @@ dev_before = evaluate_model(dev_set, "dev, prima")
 holdout_before = evaluate_model(holdout_set, "holdout, prima")
 ```
 
-Conviene salvare i risultati su file (nel notebook in `lab_results/*.json`). Generare le risposte è la parte più lenta del ciclo, e avere le risposte salvate permette di rifare l'analisi senza rigenerarle.
+Conviene salvare i risultati su file, che nel notebook finiscono in `lab_results/*.json`. Generare le risposte è la parte più lenta del ciclo: averle salvate permette di rifare l'analisi senza rigenerarle.
 
 L'accuratezza di partenza è il **punto di riferimento** per tutto il resto. Nell'esecuzione simulata del notebook è del 55% sul dev set: 134 errori su 300 domande da analizzare.
 
@@ -201,7 +201,7 @@ for cat in ERROR_CATEGORIES:
         return cat
 ```
 
-Ma la parola `error` compare in quattro categorie su cinque. Se il giudice risponde *"reasoning error"*, il primo controllo è su `calculation_error`, la parola `error` è presente, e l'errore viene classificato come errore di calcolo. Tutta la distribuzione delle categorie risulta spostata verso la prima della lista, e le decisioni prese su quella distribuzione sono sbagliate. La versione corretta cerca il nome intero della categoria:
+Ma la parola `error` compare in quattro categorie su cinque. Se il giudice risponde *"reasoning error"*, il primo controllo è su `calculation_error`: la parola `error` è presente e l'errore viene classificato come errore di calcolo. Tutta la distribuzione delle categorie risulta spostata verso la prima della lista. Le decisioni prese su quella distribuzione sono quindi sbagliate. La versione corretta cerca il nome intero della categoria:
 
 ```python
 def parse_category(text):
@@ -217,7 +217,7 @@ def parse_category(text):
 
 #### Con delle regole
 
-Quando non si ha a disposizione un giudice, o per avere un primo risultato in fretta, si possono usare regole semplici basate sulla forma della risposta:
+Quando non si ha a disposizione un giudice oppure serve un primo risultato in fretta, si possono usare regole semplici basate sulla forma della risposta:
 
 ```python
 def classify_by_rules(question, gold, response, pred):
@@ -232,7 +232,7 @@ def classify_by_rules(question, gold, response, pred):
     return "reasoning_error"            # risultato lontano: probabile errore di ragionamento
 ```
 
-Le regole sono grossolane: un risultato vicino a quello giusto può nascere anche da un ragionamento sbagliato. Ma sono veloci, deterministiche e trasparenti, e spesso bastano per una prima distribuzione. Nell'esecuzione simulata del notebook danno questo risultato:
+Le regole sono grossolane: un risultato vicino a quello giusto può nascere anche da un ragionamento sbagliato. Sono però veloci, deterministiche e trasparenti: spesso bastano per una prima distribuzione. Nell'esecuzione simulata del notebook danno questo risultato:
 
 | Categoria | Errori | Percentuale |
 |:---|:---|:---|
@@ -264,9 +264,9 @@ best_k = max(scores, key=scores.get)
 cluster_labels = KMeans(n_clusters=best_k, random_state=42, n_init=10).fit_predict(error_embeddings)
 ```
 
-Gli embedding sono **normalizzati** (`normalize_embeddings=True`): in questo modo il prodotto scalare tra due embedding è direttamente la loro similarità del coseno, e lo sfrutteremo nel passo successivo.
+Gli embedding sono **normalizzati** con `normalize_embeddings=True`. In questo modo il prodotto scalare tra due embedding è direttamente la loro similarità del coseno, una proprietà che sfruttiamo nel passo successivo.
 
-Poi si incrociano gruppi e categorie, e si leggono alcuni esempi per gruppo:
+Poi si incrociano gruppi e categorie e si leggono alcuni esempi per gruppo:
 
 ```python
 import pandas as pd
@@ -281,7 +281,7 @@ for cluster_id, group in df.groupby("cluster"):
         print("  -", q[:110])
 ```
 
-Con testi brevi e simili tra loro, come i problemi di GSM8K, i silhouette score sono di solito bassi (intorno a 0,05): i gruppi non sono nettamente separati, perché tutti i problemi parlano di quantità, prezzi e persone. Non è un errore. Il clustering resta utile per **leggere** gli errori in modo ordinato, ma non va trattato come una verità: i gruppi sono un aiuto per chi analizza, e vanno sempre controllati guardando gli esempi.
+Con testi brevi e simili tra loro, come i problemi di GSM8K, i silhouette score sono di solito bassi, intorno a 0,05: i gruppi non sono nettamente separati, perché tutti i problemi parlano di quantità, prezzi e persone. Non è un errore. Il clustering resta utile per **leggere** gli errori in modo ordinato, ma non va trattato come una verità: i gruppi sono un aiuto per chi analizza e vanno sempre controllati guardando gli esempi.
 
 ### Passo 4: selezionare i dati di training mirati
 
@@ -292,15 +292,15 @@ Questo è il cuore della tecnica. Invece di fare fine-tuning su esempi presi a c
 1. Si calcolano gli embedding di tutte le domande del train.
 2. Si raggruppano gli errori del dev set per categoria.
 3. Per ogni errore si calcola la similarità con tutte le domande del train e si prendono le più vicine.
-4. Per ogni categoria si tengono al massimo un certo numero di esempi (il **budget**), i più simili.
+4. Per ogni categoria si tengono al massimo un certo numero di esempi, il **budget**, scegliendo i più simili.
 
 #### Un bug sottile
 
-Il modo più naturale di dividere il budget è assegnare a ogni errore lo stesso numero di esempi: `budget // numero_di_errori`. Con 60 esempi di budget e 13 errori di formato, ogni errore prende 4 esempi. Ma con 52 errori di calcolo, `60 // 52` fa **1**, e con 70 errori farebbe **0**.
+Il modo più naturale di dividere il budget è assegnare a ogni errore lo stesso numero di esempi: `budget // numero_di_errori`. Con 60 esempi di budget e 13 errori di formato, ogni errore prende 4 esempi. Ma con 52 errori di calcolo `60 // 52` fa 1, mentre con 70 errori farebbe 0.
 
-E con 0 succede qualcosa di inaspettato. Per prendere gli ultimi $$k$$ elementi di un array ordinato si scrive di solito `np.argsort(sims)[-k:]`. Con $$k = 0$$ diventa `[-0:]`, cioè `[0:]`: **l'intero array**. La categoria con più errori, quella che dovrebbe ricevere gli esempi più mirati, finisce per selezionare tutti i 7.500 esempi del train. Il fine-tuning "mirato" diventa un fine-tuning su tutto il dataset, e nessun messaggio di errore lo segnala.
+Con 0 succede qualcosa di inaspettato. Per prendere gli ultimi $$k$$ elementi di un array ordinato si scrive di solito `np.argsort(sims)[-k:]`. Con $$k = 0$$ diventa `[-0:]`, cioè `[0:]`: l'intero array. La categoria con più errori, quella che dovrebbe ricevere gli esempi più mirati, finisce per selezionare tutti i 7.500 esempi del train. Il fine-tuning "mirato" diventa un fine-tuning su tutto il dataset, senza che nessun messaggio di errore lo segnali.
 
-La correzione è garantire **almeno un esempio per errore**, e applicare il budget alla fine, tenendo gli esempi più simili:
+La correzione è garantire almeno un esempio per errore e applicare il budget alla fine, tenendo gli esempi più simili:
 
 ```python
 per_error = max(1, math.ceil(budget_per_category / len(questions)))   # mai zero
@@ -310,7 +310,7 @@ per_error = max(1, math.ceil(budget_per_category / len(questions)))   # mai zero
 
 #### Non far trapelare il test
 
-C'è un altro rischio. Il train e il test di GSM8K sono separati, ma possono contenere problemi quasi identici. Se tra gli esempi selezionati finisce un quasi-duplicato di una domanda di holdout, il modello "vede" quella domanda durante il training, e il risultato finale è gonfiato. Per questo si escludono gli esempi di train troppo simili (similarità sopra 0,95) a qualunque domanda di dev o holdout, lo stesso principio dei [near-duplicate](https://bigghis.github.io/posts/POST-TRAINING-DATI-TOKEN/#near-duplicate-e-minhash).
+C'è un altro rischio. Il train e il test di GSM8K sono separati, ma possono contenere problemi quasi identici. Se tra gli esempi selezionati finisce un quasi-duplicato di una domanda di holdout, il modello "vede" quella domanda durante il training e il risultato finale risulta gonfiato. Per questo si escludono gli esempi di train con similarità sopra 0,95 rispetto a qualunque domanda di dev o holdout, lo stesso principio dei [near-duplicate](https://bigghis.github.io/posts/POST-TRAINING-DATI-TOKEN/#near-duplicate-e-minhash).
 
 #### La funzione completa
 
@@ -366,7 +366,7 @@ rng = random.Random(42)
 random_baseline = [train[j] for j in rng.sample(range(len(train)), len(targeted))]
 ```
 
-Se i dati mirati non battono quelli casuali sull'holdout, la selezione per similarità non sta aggiungendo nulla, e conviene cercare altrove.
+Se i dati mirati non battono quelli casuali sull'holdout, la selezione per similarità non sta aggiungendo nulla: conviene cercare altrove.
 
 ### Passo 5: il fine-tuning
 
@@ -374,7 +374,7 @@ Il fine-tuning in sé è un normale fine-tuning supervisionato, ma con tre scelt
 
 #### La loss solo sulla risposta
 
-Ogni esempio è formato da domanda e soluzione, con lo stesso formato del prompt di valutazione. La loss va calcolata **solo sui token della soluzione**: vogliamo che il modello impari a rispondere, non a scrivere domande. Si ottiene mettendo a `-100` le etichette dei token della domanda, il valore che la cross-entropy di PyTorch ignora (è la [loss mask](https://bigghis.github.io/posts/POST-TRAINING-FINE-TUNING/#loss-mask-imparare-dalle-risposte-non-dalle-domande)):
+Ogni esempio è formato da domanda e soluzione, con lo stesso formato del prompt di valutazione. La loss va calcolata **solo sui token della soluzione**: vogliamo che il modello impari a rispondere, non a scrivere domande. Si ottiene mettendo a `-100` le etichette dei token della domanda, il valore che la cross-entropy di PyTorch ignora. È la [loss mask](https://bigghis.github.io/posts/POST-TRAINING-FINE-TUNING/#loss-mask-imparare-dalle-risposte-non-dalle-domande) vista nell'articolo sul fine-tuning:
 
 ```python
 from datasets import Dataset
@@ -397,11 +397,11 @@ def build_sft_dataset(examples, tokenizer, max_length=512):
 
 Il token di fine sequenza (`eos_token`) alla fine della risposta insegna al modello **quando fermarsi**. È proprio ciò che manca al modello base, che dopo la risposta continua a inventare nuovi problemi.
 
-Un approccio più semplice, ma sbagliato, è copiare gli `input_ids` nelle etichette (`labels = input_ids`) e lasciare che il modello impari su tutto il testo. Funziona, ma una parte dell'addestramento va sprecata a imparare a scrivere domande.
+Un approccio più semplice, ma sbagliato, è copiare gli `input_ids` nelle etichette con `labels = input_ids` e lasciare che il modello impari su tutto il testo. Funziona, ma una parte dell'addestramento va sprecata a imparare a scrivere domande.
 
 #### LoRA e un learning rate adatto
 
-Per un modello da 7 miliardi di parametri un fine-tuning completo richiede decine di GB di memoria solo per gradienti e stati dell'optimizer. Con [LoRA](https://bigghis.github.io/posts/POST-TRAINING-FINE-TUNING/#lora-fine-tuning-con-una-frazione-dei-parametri) si addestra una piccola frazione dei parametri: con Qwen2.5-0.5B, LoRA di rango 16 su tutti i layer lineari addestra circa 8,8 milioni di parametri su 500 milioni (l'1,7%).
+Per un modello da 7 miliardi di parametri un fine-tuning completo richiede decine di GB di memoria solo per gradienti e stati dell'optimizer. Con [LoRA](https://bigghis.github.io/posts/POST-TRAINING-FINE-TUNING/#lora-fine-tuning-con-una-frazione-dei-parametri) si addestra una piccola frazione dei parametri: con Qwen2.5-0.5B, LoRA di rango 16 su tutti i layer lineari addestra circa 8,8 milioni di parametri su 500 milioni, cioè l'1,7%.
 
 ```python
 from peft import LoraConfig, get_peft_model
@@ -431,9 +431,9 @@ trainer = Trainer(model=peft_model, args=args, train_dataset=train_ds, eval_data
 trainer.train()
 ```
 
-Il [learning rate](https://bigghis.github.io/posts/POST-TRAINING-FINE-TUNING/#learning-rate) merita attenzione. Con LoRA valori intorno a `2e-4` sono tipici. Con un fine-tuning completo si usano valori molto più bassi, intorno a `1e-5`. Ma scendere troppo è un errore altrettanto grave che salire troppo: con un learning rate di `1e-8`, per esempio, in poche centinaia di step i pesi praticamente non cambiano. Il modello "addestrato" è quasi identico all'originale, e qualunque differenza di accuratezza misurata dopo è solo rumore, che si rischia di scambiare per un effetto del fine-tuning.
+Il [learning rate](https://bigghis.github.io/posts/POST-TRAINING-FINE-TUNING/#learning-rate) merita attenzione. Con LoRA valori intorno a `2e-4` sono tipici. Con un fine-tuning completo si usano valori molto più bassi, intorno a `1e-5`. Ma scendere troppo è un errore altrettanto grave che salire troppo: con un learning rate di `1e-8`, per esempio, in poche centinaia di step i pesi praticamente non cambiano. Il modello "addestrato" è quasi identico all'originale: qualunque differenza di accuratezza misurata dopo è solo rumore, che si rischia di scambiare per un effetto del fine-tuning.
 
-Durante il training si guardano le curve di training e validation loss, come visto [nell'articolo sul fine-tuning](https://bigghis.github.io/posts/POST-TRAINING-FINE-TUNING/#monitorare-il-training). La validation si ricava dagli esempi selezionati (un 10%), mai dal dev o dall'holdout.
+Durante il training si guardano le curve di training e validation loss, come visto [nell'articolo sul fine-tuning](https://bigghis.github.io/posts/POST-TRAINING-FINE-TUNING/#monitorare-il-training). La validation si ricava da un 10% degli esempi selezionati, mai dal dev o dall'holdout.
 
 ### Passo 6: rivalutare e capire se il miglioramento è reale
 
@@ -454,7 +454,7 @@ Le domande che contano sono quelle che hanno **cambiato esito**. Le nuove corret
 
 Supponiamo che sull'holdout ci siano 32 nuove corrette e 7 nuove sbagliate. Il miglioramento è reale o potrebbe essere un caso?
 
-Il **test di McNemar** risponde con un ragionamento semplice. Se il fine-tuning non avesse alcun effetto, le domande che cambiano esito lo farebbero a caso, e sarebbe come lanciare una moneta: metà diventerebbero corrette e metà sbagliate. Il test calcola quanto è probabile ottenere uno squilibrio come 32 contro 7 lanciando una moneta 39 volte. Se questa probabilità (il **p-value**) è molto piccola, per esempio sotto 0,05, il miglioramento difficilmente è dovuto al caso.
+Il **test di McNemar** risponde con un ragionamento semplice. Se il fine-tuning non avesse alcun effetto, le domande che cambiano esito lo farebbero a caso. Sarebbe come lanciare una moneta: metà diventerebbero corrette e metà sbagliate. Il test calcola quanto è probabile ottenere uno squilibrio come 32 contro 7 lanciando una moneta 39 volte. Se questa probabilità, chiamata **p-value**, è molto piccola, per esempio sotto 0,05, il miglioramento difficilmente è dovuto al caso.
 
 In codice è un test binomiale sulle sole domande che hanno cambiato esito:
 
@@ -467,7 +467,7 @@ def mcnemar_p(correct_before, correct_after):
     return binomtest(fixed, fixed + broken, 0.5).pvalue if fixed + broken else 1.0
 ```
 
-Accanto al p-value si calcola l'intervallo di confidenza della differenza di accuratezza con il [bootstrap a coppie](https://bigghis.github.io/posts/POST-TRAINING-ERROR-ANALYSIS/#affidabili), che dice non solo se il miglioramento è reale ma **quanto è grande**.
+Accanto al p-value si calcola l'intervallo di confidenza della differenza di accuratezza con il [bootstrap a coppie](https://bigghis.github.io/posts/POST-TRAINING-ERROR-ANALYSIS/#affidabili), che dice non solo se il miglioramento è reale ma anche quanto è grande.
 
 Nell'esecuzione simulata del notebook il risultato è questo:
 
@@ -479,7 +479,7 @@ HOLDOUT: 0.547 -> 0.630 (+0.083, IC95% [+0.043, +0.123])
   nuove corrette 32, nuove sbagliate 7, McNemar p = 0.0001
 ```
 
-Il miglioramento sull'holdout è un po' più piccolo che sul dev, ed è normale: i dati di training sono stati scelti guardando gli errori del dev. Se la differenza tra dev e holdout fosse molto grande, sarebbe un segnale che il fine-tuning ha imparato le domande del dev più che il tipo di problema.
+Il miglioramento sull'holdout è un po' più piccolo che sul dev. È normale, perché i dati di training sono stati scelti guardando gli errori del dev. Se la differenza tra dev e holdout fosse molto grande, sarebbe un segnale che il fine-tuning ha imparato le domande del dev più che il tipo di problema.
 
 > **Con pochi esempi non si conclude nulla.** Con 20 domande, anche un fine-tuning efficace può dare 1 nuova corretta e 1 nuova sbagliata, con un p-value di 1. Prima di trarre conclusioni bisogna avere abbastanza domande che cambiano esito: con 300 domande per l'holdout e un'accuratezza intorno al 55%, l'incertezza è ancora di circa ±6 punti.
 {: .prompt-warning }
@@ -497,7 +497,7 @@ Il ciclo non finisce con il primo fine-tuning. Si rifà l'error analysis sugli e
 
 _Valori dell'esecuzione simulata._
 
-Le categorie che scendono poco sono i candidati per il prossimo giro. Se gli errori incompleti non diminuiscono, per esempio, forse il problema non è nei dati ma nel limite di token della generazione, e la correzione è un'altra. Ogni giro produce nuove ipotesi, da verificare con esperimenti piccoli, e quando una correzione funziona si prova su scala maggiore: più errori analizzati, un budget più grande, un modello più grande.
+Le categorie che scendono poco sono i candidati per il prossimo giro. Se gli errori incompleti non diminuiscono, per esempio, forse il problema non è nei dati ma nel limite di token della generazione: la correzione è un'altra. Ogni giro produce nuove ipotesi, da verificare con esperimenti piccoli. Quando una correzione funziona, si prova su scala maggiore: più errori analizzati, un budget più grande, un modello più grande.
 
 ### Scheda operativa
 
@@ -542,10 +542,10 @@ Questa sezione riassume il procedimento in una forma compatta, pensata per riapp
 #### Criteri di decisione
 
 - **Il miglioramento è reale** se sull'holdout l'intervallo di confidenza della differenza non contiene lo zero e il p-value di McNemar è sotto 0,05.
-- **La selezione mirata serve** se batte la selezione casuale della stessa dimensione sull'holdout. Altrimenti il guadagno viene dal fine-tuning in generale (per esempio dal formato), non dalla selezione.
+- **La selezione mirata serve** se batte la selezione casuale della stessa dimensione sull'holdout. Altrimenti il guadagno viene dal fine-tuning in generale, per esempio dal formato, non dalla selezione.
 - **C'è overfitting sul dev** se il miglioramento sul dev è molto più grande di quello sull'holdout.
 - **Il fine-tuning ha un costo** se le nuove sbagliate sono molte: guardare su quali domande e se appartengono a una categoria precisa.
-- **Fermarsi** quando l'accuratezza smette di salire tra un giro e l'altro, o quando le categorie rimaste richiedono un intervento diverso (più dati di un altro tipo, un modello più grande, il RL).
+- **Fermarsi** quando l'accuratezza smette di salire tra un giro e l'altro oppure quando le categorie rimaste richiedono un intervento diverso: più dati di un altro tipo, un modello più grande, l'RL.
 
 #### Errori comuni
 
@@ -577,10 +577,10 @@ In tutti i casi il ciclo resta lo stesso: separare chi decide da chi misura, ver
 
 ### Cosa portare a casa
 
-Gli eval non servono solo a dare un voto al modello. In questo ciclo sono loro a decidere **quali dati** usare per addestrarlo: gli errori sul dev set, classificati e raggruppati, diventano una ricerca per similarità nel bacino di dati di training, e il fine-tuning si concentra su ciò che il modello non sa ancora fare.
+Gli eval non servono solo a dare un voto al modello. In questo ciclo sono loro a decidere **quali dati** usare per addestrarlo: gli errori sul dev set, classificati e raggruppati, diventano una ricerca per similarità nel bacino di dati di training. Il fine-tuning si concentra così su ciò che il modello non sa ancora fare.
 
-Perché il ciclo funzioni servono alcune attenzioni che sembrano dettagli ma decidono il risultato: un holdout che non viene mai usato per decidere, un verifier robusto, un giudice che vede i passaggi e una classificazione interpretata correttamente, una selezione che non si trasforma per errore in tutto il dataset, una loss calcolata solo sulle risposte, un learning rate sensato. E alla fine, una verifica statistica e un confronto con una selezione casuale, per essere sicuri che il miglioramento sia reale e che venga davvero dalla selezione mirata.
+Perché il ciclo funzioni servono alcune attenzioni che sembrano dettagli ma decidono il risultato: un holdout che non viene mai usato per decidere, un verifier robusto, un giudice che vede i passaggi e una classificazione interpretata correttamente, una selezione che non si trasforma per errore in tutto il dataset, una loss calcolata solo sulle risposte, un learning rate sensato. Alla fine servono una verifica statistica e un confronto con una selezione casuale, per essere sicuri che il miglioramento sia reale e che venga dalla selezione mirata.
 
 Il risultato di un giro è il punto di partenza del successivo. È il senso degli eval come stella polare: a ogni iterazione indicano dove spostare il lavoro.
 
-Nel [prossimo articolo](https://bigghis.github.io/posts/POST-TRAINING-SCEGLIERE-DATI/) allarghiamo lo sguardo: una volta che gli eval dicono *dove* intervenire, come si decide *quanti* dati servono, in che forma, e come si mettono insieme fine-tuning e RL.
+Nel [prossimo articolo](https://bigghis.github.io/posts/POST-TRAINING-SCEGLIERE-DATI/) allarghiamo lo sguardo: una volta che gli eval dicono *dove* intervenire, resta da decidere *quanti* dati servono e in che forma.

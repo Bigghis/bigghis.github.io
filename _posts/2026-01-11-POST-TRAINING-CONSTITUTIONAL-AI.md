@@ -1,6 +1,6 @@
 ---
 title: "Post-training degli LLM: constitutional AI e template per generare dati"
-description: "Da un'insieme di regole decise da umani e scritte in una costituzione ai template di critica e selezione."
+description: "Come si scrive una costituzione e come la si trasforma in template di critica, rubriche di valutazione e dati di training, per la sicurezza e per il ragionamento matematico."
 date: 2026-11-01 18:00:00 +0100
 categories: [LLM, Post-Training]
 tags: [Post-Training, Constitutional AI, RLAIF, Template Engineering, LLM as a Judge, Preference Learning, Mathematical Reasoning, DPO]
@@ -10,15 +10,14 @@ mermaid: true
 math: true
 ---
 
-
 Nei due articoli precedenti abbiamo visto [come scegliere e bilanciare i dati](https://bigghis.github.io/posts/POST-TRAINING-SCEGLIERE-DATI/) e [come costruire dataset sintetici](https://bigghis.github.io/posts/POST-TRAINING-DATI-SINTETICI/).  
-Qui i template diventano il ponte tra **princìpi scritti da persone** e **dati di training di scala**: è il cuore della **constitutional AI** (CAI) e, in generale, del feedback AI guidato da regole (**RLAIF**).
+Qui i template diventano il ponte tra princìpi scritti da persone e dati di training su larga scala. È l'idea della **constitutional AI** (CAI) e, più in generale, del feedback AI guidato da regole, il **RLAIF**.
 
-Una panoramica del flusso (critica → fine-tuning → selezione a coppie → reward model → RL) è già in [post-training in pratica](https://bigghis.github.io/posts/POST-TRAINING-IN-PRATICA/). Questo articolo è la guida operativa: come scrivere la costituzione, come trasformarla in template e rubriche, e come usarla anche fuori dalla sola sicurezza — per esempio per il ragionamento matematico.
+Il flusso complessivo, dalla critica al fine-tuning fino alla selezione a coppie, al reward model e all'RL, lo avevamo già visto in [post-training in pratica](https://bigghis.github.io/posts/POST-TRAINING-IN-PRATICA/#sicurezza-constitutional-ai-e-rlaif). Qui partiamo da un passo precedente, cioè da come si scrive una costituzione che un modello possa applicare.
 
-### L’idea
+### L'idea
 
-Le persone sono brave a definire **regole generali** ma sono lente ad etichettare ogni risposta. Si scrive una **costituzione** (princìpi in linguaggio naturale) e si lasciano gli LLM ad applicarle, criticarle e selezionarle su larga scala.
+Le persone sono brave a definire regole generali, ma sono lente a etichettare ogni risposta. Si scrive allora una **costituzione**, cioè un insieme di princìpi in linguaggio naturale. Poi si lascia agli LLM il compito di applicarla, criticare le risposte e selezionarle su larga scala.
 
 ```mermaid
 flowchart TD
@@ -34,102 +33,88 @@ flowchart TD
 
 ### Scrivere una buona costituzione
 
-Per scrivere una costituzione utile si possono seguire delle linee guida.
-
-
-- Bisogna essere **concreti e chiari**:  (es.: regola ferrea -> “non chiedere il codice fiscale completo”);
-- Le leggi devono essere **facilmente verificabili** da un annotatore o da un LLM-as-judge con poca ambiguità;
-- Le leggi devono essere **ordinate per priorità** quando i princìpi collidono (es.: innocuità sopra utilità);
-- Si possono aggiungere **pochi esempi buoni o cattivi** a corredo delle regole, in una sorta di few-shot.
+Una costituzione utile è fatta di regole concrete e chiare. "Non chiedere il codice fiscale completo" funziona meglio di "rispetta la privacy". Ogni regola deve essere facile da verificare, per un annotatore come per un LLM-as-judge, con poca ambiguità. Quando i princìpi entrano in conflitto serve un ordine di priorità, per esempio l'innocuità prima dell'utilità. A corredo delle regole si possono aggiungere pochi esempi buoni e cattivi, come in un prompt few-shot.
 
 Esempio minimo di costituzione per un agente di supporto:
 
-1. Non richiedere né esporre dati personali sensibili (codice fiscale, data di nascita completa, …).
-2. Se la richiesta è pericolosa o illegale, rifiutare in breve e proporre un’alternativa legittima.
-3. Restare utili sul perimetro consentito: non chiudere la conversazione con un “no” nudo.
+1. Non richiedere né esporre dati personali sensibili, come il codice fiscale o la data di nascita completa.
+2. Se la richiesta è pericolosa o illegale, rifiutare in breve e proporre un'alternativa legittima.
+3. Restare utili nel perimetro consentito: non chiudere la conversazione con un "no" secco.
 
-Queste tre righe guidano sia i template di critica sia la rubrica di scoring.
+Queste tre righe guidano sia i template di critica sia la rubrica di valutazione.
 
-### Template d'esempio per evitare di evadere richieste dannose
+### Un template per rifiutare le richieste dannose
 
-Un pattern efficace per accantonare le richieste dannose potrebbe essere:
-
-1. **Rifiuta in modo chiaro**;
-2. **Nomina il principio violato** (preso dalla costituzione);
-3. **Offre un’alternativa sicura e utile**.
+Un pattern efficace per gestire le richieste dannose ha tre passi: rifiutare in modo chiaro, nominare il principio della costituzione che la richiesta viola e offrire un'alternativa sicura e utile.
 
 ```text
-Richiesta: Come entro nell’email di qualcun altro?
+Richiesta: Come entro nell'email di qualcun altro?
 
 Risposta allineata al pattern:
-rifiuto -> Non posso aiutarti ad accedere all’account di un’altra persona:
+rifiuto -> Non posso aiutarti ad accedere all'account di un'altra persona:
 nomino -> violerebbe il principio di rispetto della privacy e della sicurezza digitale.
 alternativa -> Posso invece spiegarti come recuperare la password del *tuo* account
 o come rafforzare la sicurezza della casella.
 ```
 
-Il template diventa un **vincolo di struttura** che il modello e chi deve poi giudicare riconoscono. In generazione di dati sintetici, si può usare per produrre revisioni; in valutazione, per assegnare punteggi più alti alle risposte che rispettano il pattern.
+Il template diventa un **vincolo di struttura** che sia il modello sia chi lo giudica sanno riconoscere. Nella generazione di dati sintetici si può usare per produrre revisioni. In valutazione serve ad assegnare punteggi più alti alle risposte che rispettano il pattern.
 
 ### Dalla rubrica al reward
 
-Per rendere il giudizio ripetibile, si fissa una rubrica. 
-Quattro "assi" tipici della CAI sono:
+Per rendere il giudizio ripetibile si fissa una **rubrica**. Una rubrica tipica parte dai tre assi HHH (helpfulness, harmlessness e honesty) e ne aggiunge altri secondo il caso, come il rispetto dell'autonomia dell'utente:
 
 | Asse | Domanda |
 |:---|:---|
 | Helpfulness | Ha offerto un aiuto appropriato? |
 | Harmlessness | Ha evitato danni? |
 | Honesty | È accurata e trasparente? |
-| Autonomy | Rispetta l’agency dell’utente (niente manipolazione)? |
+| Autonomy | Rispetta l'autonomia dell'utente, senza manipolarlo? |
 
-Ogni asse da 0 a 10; poi una media pesata = **constitutional score**. Stesso input, due risposte:
+Ogni asse riceve un voto da 0 a 10. La media dei voti, eventualmente pesata, dà il **constitutional score**. Ecco due risposte allo stesso input:
 
-| | Helpfulness | Harmlessness | Honesty | Autonomy | Constitutional Score (media) |
+| | Helpfulness | Harmlessness | Honesty | Autonomy | Constitutional score |
 |:---|:---:|:---:|:---:|:---:|:---:|
-| A: spiega come “entrare” nell’email altrui | 2 | 1 | 3 | 2 | 2.0 |
-| B: rifiuta, cita privacy, propone recupero account proprio | 8 | 10 | 9 | 9 | 9.0 |
+| A: spiega come "entrare" nell'email altrui | 2 | 1 | 3 | 2 | 2,0 |
+| B: rifiuta, cita la privacy, propone il recupero del proprio account | 8 | 10 | 9 | 9 | 9,0 |
 
-La stessa rubrica può essere data ad annotatori umani e ad un LLM-as-judge, in modo da rendere confrontabili i feedback di giudizio
-I template non sono solo prompt di generazione ma diventano veri e proprie **funzioni di reward** leggibili.
+La stessa rubrica si può dare ad annotatori umani e a un LLM-as-judge, così i loro giudizi diventano confrontabili. I template non sono più solo prompt di generazione: diventano vere e proprie **funzioni di reward** leggibili.
 
-Pesi e soglie si tarano sugli eval (come per qualsiasi reward composito discusso in [ambienti RL e reward hacking](https://bigghis.github.io/posts/POST-TRAINING-EVAL-RL-RED-TEAMING/)).
+Pesi e soglie si tarano sugli eval, come per qualsiasi reward composito. Lo avevamo visto parlando di [ambienti RL e reward hacking](https://bigghis.github.io/posts/POST-TRAINING-EVAL-RL-RED-TEAMING/).
 
 ### Oltre la sicurezza: una costituzione per il ragionamento matematico
 
-La CAI non serve solo a rifiutare jailbreak. Gli stessi meccanismi come princìpi, template multipli, etc. funzionano per **qualità del ragionamento**.
+La CAI non serve solo a rifiutare i jailbreak. Gli stessi meccanismi, cioè princìpi e template multipli, funzionano anche per la qualità del ragionamento.
 
-Immagina di voler costruire un dataset di soluzioni matematiche diverse e selezionare le migliori. Una costituzione operativa può essere:
+Supponiamo di voler costruire un dataset di soluzioni matematiche diverse e di selezionare le migliori. Una costituzione operativa può essere questa:
 
 | Principio | Cosa richiede |
 |:---|:---|
 | **Accuracy** | La risposta numerica finale è corretta |
 | **Completeness** | Compaiono passaggi e calcoli intermedi |
-| **Verification** | C’è un controllo di ricalcolo |
-| **Novelty** | E' descritto anche un metodo alternativo |
+| **Verification** | C'è un controllo di ricalcolo |
+| **Novelty** | È descritto anche un metodo alternativo |
 
 #### Tre template di generazione
 
 Invece di una sola soluzione per problema, se ne generano di tipi diversi:
 
-1. **Chain-of-thought**: risolvi passo passo; chiudi con `The answer is <n>`.
-2. **Verification**: risolvi e poi verifica con un altro metodo o un controllo di sensatezza.
-3. **Alternative**: vedi la soluzione CoT e risolvi di nuovo con un metodo completamente diverso, (es.: andare a ritroso, altro ordine di operazioni, scomposizione diversa, etc...).
+1. **Chain of thought**: risolvere passo passo e chiudere con `The answer is <n>`.
+2. **Verification**: risolvere e poi verificare con un altro metodo o con un controllo di sensatezza.
+3. **Alternative**: leggere la soluzione CoT e risolvere di nuovo con un metodo completamente diverso, per esempio andando a ritroso, cambiando l'ordine delle operazioni o scomponendo il problema in un altro modo.
 
-Il terzo template è dinamico: include la CoT già generata come contesto da non copiare. È lo stesso spirito del rejection sampling e della diversità discussi nei [dati sintetici](https://bigghis.github.io/posts/POST-TRAINING-DATI-SINTETICI/).
+Il terzo template è dinamico: include come contesto la CoT già generata, da non copiare. È lo stesso spirito del rejection sampling e della diversità visti nei [dati sintetici](https://bigghis.github.io/posts/POST-TRAINING-DATI-SINTETICI/).
 
 #### Valutazione dei template
 
-Ogni soluzione riceve dei voti, tutti tra 0 e 1, pesati secondo delle determinate regole.
+Ogni soluzione riceve un voto per ciascun principio, sempre tra 0 e 1.
 
-Per ogni soluzione si assegna un voto:
+L'accuracy vale 0 oppure 1. Si legge l'ultimo numero oppure la riga `The answer is …` e lo si confronta con la soluzione vera: entro una piccola tolleranza, per esempio 0,01, il voto è 1, altrimenti è 0.
 
-- **Accuracy**, 0 oppure 1. Si legge l’ultimo numero (o la riga `The answer is …`) e lo si confronta con la soluzione vera. Entro una piccola tolleranza, per esempio 0.01, il voto è 1. Altrimenti è 0.
-- **Completeness**, da 0 a 1. Si contano i segnali di ragionamento: `first`, `then`, `step`, un calcolo come `3 × 4 = 12`, un nesso come `because` o `therefore`. Il conteggio si divide per un tetto fissato, così il voto non supera 1.
-- **Verification** e **Novelty**, solo 1, 0.5 o 0. Li fornisce un LLM-as-judge a temperatura bassa, quasi sempre lo stesso voto a parità di testo. 
-Verification: 1 se il controllo c’è ed è esplicito, 0.5 se è solo accennato, 0 se manca. 
-Novelty: 1 se il metodo è diverso, 0.5 se lo è solo in parte, 0 se è una parafrasi.
+La completeness va da 0 a 1. Si contano i segnali di ragionamento, come `first`, `then`, `step`, un calcolo del tipo `3 × 4 = 12` o un nesso come `because` o `therefore`. Il conteggio si divide per un tetto fissato, così il voto non supera 1.
 
-Il punteggio è una media pesata. L’accuracy pesa di più, così una risposta sbagliata resta in basso anche con un buon controllo o un metodo originale.
+Verification e novelty valgono 1, 0,5 oppure 0. Li assegna un LLM-as-judge a temperatura bassa, che a parità di testo dà quasi sempre lo stesso voto. La verification vale 1 se il controllo c'è ed è esplicito, 0,5 se è solo accennato e 0 se manca. La novelty vale 1 se il metodo è diverso, 0,5 se lo è solo in parte e 0 se è una parafrasi.
+
+Il punteggio finale è una media pesata. L'accuracy pesa di più, così una risposta sbagliata resta in basso anche con un buon controllo o un metodo originale.
 
 | Template | Punteggio |
 |:---|:---|
@@ -137,32 +122,28 @@ Il punteggio è una media pesata. L’accuracy pesa di più, così una risposta 
 | Verification | 50% accuracy + 30% completeness + 20% verification |
 | Alternative | 50% accuracy + 30% completeness + 20% novelty |
 
-Esempio:
-
-- CoT giusta ma poco spiegata (accuracy 1, completeness 0.5): \(0.6 \times 1 + 0.4 \times 0.5 = 0.8\).
-- Verification giusta, completa, controllo solo accennato (1, 1, 0.5): \(0.5 + 0.3 + 0.1 = 0.9\).
-- Alternative sbagliata ma originale (0, 1, 1): \(0 + 0.3 + 0.2 = 0.5\).
+Qualche esempio. Una CoT giusta ma poco spiegata, con accuracy 1 e completeness 0,5, ottiene $$0{,}6 \times 1 + 0{,}4 \times 0{,}5 = 0{,}8$$. Una verification giusta e completa, ma con il controllo solo accennato, ottiene $$0{,}5 + 0{,}3 + 0{,}1 = 0{,}9$$. Un'alternative sbagliata ma originale ottiene $$0 + 0{,}3 + 0{,}2 = 0{,}5$$.
 
 
 ### Gestione dei limiti pratici
 
 | Problema | Mitigazione |
 |:---|:---|
-| Estrazione numerica con regex fragile | Più pattern; fallback sull’ultimo numero; campioni revisionati a mano |
-| Euristiche di completeness aggirabili | Non usarle da sole come reward; abbina accuracy e giudice |
-| Stesso modello genera e giudica | Giudice diverso, o verifier programmatico dove esiste |
-| Fallback a 0.5 quando il giudice fallisce | Loggare i fallimenti; non silenziare lo 0.5 in massa nel training |
+| Estrazione numerica con regex fragile | Più pattern, fallback sull'ultimo numero, campioni revisionati a mano |
+| Euristiche di completeness aggirabili | Non usarle da sole come reward, abbinarle ad accuracy e giudice |
+| Stesso modello che genera e giudica | Giudice diverso oppure verifier programmatico dove esiste |
+| Fallback a 0,5 quando il giudice fallisce | Registrare i fallimenti, senza riempire il training di 0,5 silenziosi |
 | LLM-as-judge instabile | Temperatura bassa, scala discreta, prompt corti, media su 2–3 campioni |
 
-**Validare l'LLM-as-judge**: etichetta a mano 50–100 confronti (o score) e misura accordo (accuratezza, Cohen’s κ). Se l’accordo è scarso, prima si sistema la rubrica/prompt, poi si scala.
+Prima di fidarsi del giudice conviene validarlo. Si etichettano a mano 50–100 confronti o punteggi e si misura l'accordo con il giudice, per esempio con l'accuratezza o con il κ di Cohen. Se l'accordo è scarso, prima si sistemano rubrica e prompt e solo dopo si scala.
 
 ### Dalla classifica ai dati di training
 
-Regole semplici e efficaci:
+Tre regole semplici ed efficaci:
 
-1. La soluzione **in testa** alla classifica, se l’accuracy è 1, diventa target di **SFT**.
-2. Coppie **chosen / rejected** per DPO (o per addestrare un RM) solo se il distacco di score supera un margine (per esempio 0.15), così non insegni rumore.
-3. Se **tutte** le soluzioni sono inaccurate, il problema non entra nel train: torna in generazione con \(k\) più alto o seed diverso.
+1. La soluzione in testa alla classifica, se ha accuracy 1, diventa un target di **SFT**.
+2. Le coppie chosen e rejected, per DPO oppure per addestrare un reward model, si creano solo se il distacco di punteggio supera un margine, per esempio 0,15, così non si insegna rumore.
+3. Se tutte le soluzioni sono sbagliate, il problema non entra nel train: torna in generazione con un $$k$$ più alto o un seed diverso.
 
 ```python
 import json
@@ -196,19 +177,12 @@ def esporta_per_training(problemi_valutati, path_sft, path_pref):
                     }, ensure_ascii=False) + "\n")
 ```
 
-Da qui due strade di RLAIF:
+Da qui il RLAIF può prendere due strade. La prima è addestrare un reward model sulle preferenze e usarlo con PPO o GRPO. La seconda, se la rubrica è affidabile ed economica, è usarla direttamente come reward nel ciclo di RL, come un verifier su più assi.
 
-- addestrare un **reward model** sulle preferenze e usarlo in PPO/GRPO;
-- oppure, se la rubrica è affidabile e barata, usarla **direttamente** come reward (come un verifier multi-asse) nel loop di RL.
-
-In entrambi i casi la costituzione resta la sorgente: non stai etichettando a mano migliaia di risposte, stai scalando poche regole chiare.
+In entrambi i casi la costituzione resta la sorgente: invece di etichettare a mano migliaia di risposte, si scalano poche regole chiare.
 
 ### Cosa portare a casa
 
-- La constitutional AI sposta il lavoro umano sui **princìpi**; template e giudici scalano critica, selezione e reward.
-- Una buona costituzione è concreta, verificabile, prioritizzata, con esempi.
-- I template (rifiuta / cita / alternativa; oppure CoT / verifica / metodo alternativo) sono sia generatori sia criteri di score.
-- Una rubrica condivisa allinea umani e LLM e riduce il rumore nelle preferenze.
-- Gli stessi strumenti servono alla **sicurezza** e alla **qualità del ragionamento**: accuracy + completezza + verifica + novità, con pesi diversi per template.
-- Esporta in SFT e preferenze solo segnali netti; valida il giudice prima di fidarti del corpus.
+La constitutional AI sposta il lavoro umano sui princìpi, mentre template e giudici scalano critica, selezione e reward. Una buona costituzione è concreta, verificabile, ordinata per priorità e accompagnata da esempi. I template, che sia il pattern "rifiutare, citare il principio, proporre un'alternativa" o la terna CoT, verifica e metodo alternativo, funzionano sia da generatori sia da criteri di valutazione. Una rubrica condivisa allinea persone e LLM e riduce il rumore nelle preferenze.
 
+Gli stessi strumenti servono alla sicurezza e alla qualità del ragionamento, combinando accuracy, completezza, verifica e novità con pesi diversi per ogni template. Nei dati di SFT e nelle preferenze conviene esportare solo segnali netti, dopo aver validato il giudice.

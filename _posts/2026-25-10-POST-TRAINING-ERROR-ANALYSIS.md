@@ -10,20 +10,20 @@ mermaid: true
 math: true
 ---
 
-Nei due articoli precedenti abbiamo visto come si misura un modello: [test set e metriche](https://bigghis.github.io/posts/POST-TRAINING-EVAL-METRICHE/) e [ambienti di test per il RL](https://bigghis.github.io/posts/POST-TRAINING-EVAL-RL-RED-TEAMING/).  
-Questo articolo parla del passaggio successivo, l'**error analysis** (analisi degli errori): come si scompongono gli errori di un modello, come si raggruppano per trovare degli schemi ricorrenti, quale intervento scegliere per ciascuno, e come si costruiscono eval che rendano tutto questo possibile.
+Nei due articoli precedenti abbiamo visto come si misura un modello: [test set e metriche](https://bigghis.github.io/posts/POST-TRAINING-EVAL-METRICHE/) e [ambienti di test per l'RL](https://bigghis.github.io/posts/POST-TRAINING-EVAL-RL-RED-TEAMING/).  
+Il passaggio successivo è l'**error analysis**, cioè l'analisi degli errori.
 
-### Perché l'error analysis è fondamentale
+### Perché serve l'error analysis
 
 Prendiamo due modelli, A e B, entrambi con un'accuratezza dell'80%. Guardando solo il numero sembrano equivalenti. Ma se guardiamo **dove** sbagliano, scopriamo che il modello A fallisce soprattutto sulle divisioni, mentre il modello B fallisce soprattutto sui ragionamenti con contesti lunghi.
 
-Le correzioni sono completamente diverse. Per il modello A conviene aggiungere esempi di divisioni più difficili ai dati di fine-tuning. Per il modello B conviene aggiungere problemi di matematica più lunghi e complessi, con verifier adatti, all'ambiente di RL. Lo stesso 80% richiede due interventi diversi, e solo l'analisi degli errori permette di sceglierli.
+Le correzioni sono completamente diverse. Per il modello A conviene aggiungere esempi di divisioni più difficili ai dati di fine-tuning. Per il modello B conviene aggiungere problemi di matematica più lunghi e complessi, con verifier adatti, all'ambiente di RL. Lo stesso 80% richiede due interventi diversi: solo l'analisi degli errori permette di sceglierli.
 
 #### Un processo ricorsivo
 
 Sulla carta il procedimento è lineare: si parte dal punteggio, si scompongono i fallimenti in categorie e si fa una correzione mirata per ciascuna. Nella pratica è molto meno ordinato.
 
-Si propongono alcune correzioni, per esempio X, e si provano con **esperimenti piccoli**, che danno risultati in fretta. Spesso falliscono tutti. A quel punto bisogna scavare più a fondo, e analizzare non solo gli errori originali ma anche quelli dei X nuovi prodotti dagli esperimenti. Da lì nascono nuove ipotesi e nuovi esperimenti, sempre piccoli. Magari due funzionano e uno no. Si provano allora delle combinazioni dei due che hanno funzionato, e se una regge si prova su scala maggiore, per esempio con 10 volte i dati. E mentre si fa crescere quella, si scopre che un altro esperimento sembrava ancora più promettente.
+Si propongono alcune correzioni e si provano con **esperimenti piccoli**, che danno risultati in fretta. Spesso falliscono tutti. A quel punto bisogna scavare più a fondo e analizzare non solo gli errori originali, ma anche quelli nuovi prodotti dagli esperimenti. Da lì nascono nuove ipotesi e nuovi esperimenti, sempre piccoli. Magari due funzionano e uno no. Si provano allora delle combinazioni dei due che hanno funzionato. Se una regge, la si prova su scala maggiore, per esempio con 10 volte i dati. Mentre la si fa crescere, si scopre che un altro esperimento sembrava ancora più promettente.
 
 ```mermaid
 flowchart LR
@@ -35,13 +35,13 @@ flowchart LR
   Scale --> Review
 ```
 
-È un processo ricorsivo: si fa error analysis sugli errori, poi sugli errori dei modelli che dovevano correggerli, e così via. Per questo avere molta potenza di calcolo è così utile: permette di far girare molti esperimenti in parallelo, e nella realtà se ne lanciano moltissimi in parallelo.
+È un processo ricorsivo: si fa error analysis sugli errori, poi sugli errori dei modelli che dovevano correggerli e così via. Per questo avere molta potenza di calcolo è così utile: permette di far girare molti esperimenti in parallelo, come succede nei laboratori che addestrano i modelli.
 
 La qualità dell'analisi fa la differenza. Una **buona error analysis** porta al modello migliore con pochi esperimenti, perché le ipotesi sono quelle giuste. Una **cattiva error analysis** fa girare a vuoto: si continuano a lanciare esperimenti e il modello non migliora mai.
 
 #### Un caso reale: GPT-4o troppo accondiscendente
 
-Nel 2025 molti utenti hanno segnalato che GPT-4o era diventato troppo **sycophantic** (accondiscendente): dava ragione all'utente e lo lodava anche quando non era il caso. OpenAI non è partita subito con le correzioni. Prima ha costruito degli **eval** mirati, per confermare il problema e individuare in quali esempi si manifestava. Solo dopo, guidata da quegli eval, ha corretto il modello.
+Nel 2025 molti utenti hanno segnalato che GPT-4o era diventato troppo **sycophantic**, cioè accondiscendente: dava ragione all'utente e lo lodava anche quando non era il caso. OpenAI ha ritirato l'aggiornamento e, prima di riprovare, ha esteso i suoi eval con test mirati sull'accondiscendenza, per misurare il problema e capire in quali casi si manifestava. Le correzioni successive sono partite da quegli eval.
 
 ### Diagnosticare un errore è difficile
 
@@ -56,15 +56,15 @@ Output: Passo 1: 23 ÷ 13 ≈ 1,7
 Target: 23 ÷ 13 ≈ 1,769
 ```
 
-La risposta è sbagliata, ma perché? Il modello ha mescolato una stima iniziale (1,7, che contiene già la parte decimale) con un ragionamento successivo sul resto, contando due volte la stessa cosa. È un problema di divisione? Di ragionamento a più passaggi? Di come il modello organizza i passaggi?
+La risposta è sbagliata, ma perché? Il modello ha mescolato una stima iniziale, 1,7, che contiene già la parte decimale, con un ragionamento successivo sul resto, contando due volte la stessa cosa. È un problema di divisione? Di ragionamento a più passaggi? Di come il modello organizza i passaggi?
 
 Con un solo esempio la tentazione è concludere che *"il modello non sa fare le divisioni"*. Ma supponiamo di trovare un secondo esempio, *"23 ÷ 13"* senza punto interrogativo, a cui il modello risponde correttamente. Allora il problema forse non ha niente a che fare con la divisione: potrebbe dipendere dal modo in cui è formulata la domanda.
 
-**Un esempio non basta per fare una diagnosi.** Servono molti esempi, raggruppati in modo da far emergere degli schemi. Solo vedendo la "forma" dell'errore si può proporre la correzione giusta.
+Un esempio non basta per fare una diagnosi. Servono molti esempi, raggruppati in modo da far emergere degli schemi. Solo vedendo la "forma" dell'errore si può proporre la correzione giusta.
 
 ### Raggruppare gli errori
 
-Il primo modo di raggruppare gli errori è manuale: si leggono i fallimenti uno per uno e si annotano le somiglianze. Non è affatto un cattivo inizio, anzi, è il modo migliore per farsi un'idea. Ma con centinaia o migliaia di errori servono strumenti automatici.
+Il primo modo di raggruppare gli errori è manuale: si leggono i fallimenti uno per uno e si annotano le somiglianze. È un buon inizio, anzi il modo migliore per farsi un'idea. Ma con centinaia o migliaia di errori servono strumenti automatici.
 
 #### Con gli embedding e il k-means
 
@@ -79,7 +79,7 @@ Per formare dei gruppi si usa poi un algoritmo di clustering come il **k-means**
 5. si ripetono i passi 3 e 4 finché i gruppi smettono di cambiare.
 
 ![Le fasi del k-means su embedding simulati](/assets/images/post-training/kmeans-clustering.png)
-_Gli embedding veri hanno centinaia di dimensioni; qui sono rappresentati in 2D per semplicità._
+_Gli embedding veri hanno centinaia di dimensioni. Qui sono rappresentati in 2D per semplicità._
 
 Alla fine si ottengono gruppi di testi con significato simile. In codice bastano poche righe:
 
@@ -109,7 +109,7 @@ for gruppo, domande in sorted(gruppi.items(), key=lambda g: -len(g[1])):
         print("  -", d[:100])
 ```
 
-Il numero di gruppi va scelto a mano. Un modo pratico è provare alcuni valori e confrontarli con il **silhouette score** di scikit-learn, che misura quanto i gruppi sono compatti e ben separati (più è alto, meglio è):
+Il numero di gruppi va scelto a mano. Un modo pratico è provare alcuni valori e confrontarli con il **silhouette score** di scikit-learn, che misura quanto i gruppi sono compatti e ben separati. Più è alto, meglio è:
 
 ```python
 from sklearn.metrics import silhouette_score
@@ -123,7 +123,7 @@ Il punteggio è solo un'indicazione. Alla fine conta se i gruppi hanno senso per
 
 #### Con un LLM
 
-Il secondo strumento è un LLM. Il clustering con gli embedding raggruppa le domande per **argomento**, ma non dice **perché** il modello ha sbagliato. Un LLM invece può leggere la domanda, la risposta corretta e la risposta del modello, e classificare il tipo di errore.
+Il secondo strumento è un LLM. Il clustering con gli embedding raggruppa le domande per argomento, ma non dice perché il modello ha sbagliato. Un LLM invece può leggere la domanda, la risposta corretta e la risposta del modello per poi classificare il tipo di errore.
 
 Si definisce un elenco di categorie e si chiede all'LLM di sceglierne una:
 
@@ -154,9 +154,9 @@ Respond with just the category name."""
     return "other"
 ```
 
-Due dettagli pratici. Il prompt include anche i **passaggi** della risposta del modello, non solo il numero finale: senza vederli, l'LLM non può distinguere un errore di calcolo da un errore di ragionamento. E la risposta dell'LLM va interpretata con prudenza, accettando anche *"reasoning error"* scritto con lo spazio e ricadendo su `other` quando non si riconosce nessuna categoria.
+Due dettagli pratici. Il prompt include anche i **passaggi** della risposta del modello, non solo il numero finale: senza vederli, l'LLM non può distinguere un errore di calcolo da un errore di ragionamento. Inoltre la risposta dell'LLM va interpretata con prudenza, accettando anche *"reasoning error"* scritto con lo spazio e ricadendo su `other` quando non si riconosce nessuna categoria.
 
-Un LLM può fare anche di più: ricevere centinaia di fallimenti tutti insieme e **riassumerli**. A un prompt come *"Ecco 500 risposte sbagliate: quali schemi ricorrenti vedi, in che percentuale, e quali correzioni suggerisci?"* può rispondere con qualcosa del tipo:
+Un LLM può fare anche di più: ricevere centinaia di fallimenti tutti insieme e **riassumerli**. A un prompt come *"Ecco 500 risposte sbagliate: quali schemi ricorrenti vedi, in che percentuale e con quali correzioni?"* può rispondere con qualcosa del tipo:
 
 ```text
 - 40% sono troppo prolisse: esitazioni e frasi di riempimento inutili
@@ -167,7 +167,7 @@ Correzioni suggerite: ...
 
 Le percentuali e le correzioni proposte vanno sempre verificate, ma come punto di partenza è molto più veloce che leggere 500 risposte.
 
-I due strumenti si combinano bene. Incrociando i gruppi del k-means (l'argomento) con le categorie dell'LLM (il tipo di errore) si vede, per esempio, che i problemi di percentuali sbagliano soprattutto per errori di calcolo, mentre quelli con molti passaggi sbagliano soprattutto per errori di ragionamento:
+I due strumenti si combinano bene. Incrociando i gruppi del k-means, che danno l'argomento, con le categorie dell'LLM, che danno il tipo di errore, si vede per esempio che i problemi di percentuali sbagliano soprattutto per errori di calcolo, mentre quelli con molti passaggi sbagliano soprattutto per errori di ragionamento:
 
 ```python
 import pandas as pd
@@ -178,9 +178,7 @@ print(pd.crosstab(df["gruppo"], df["categoria"]))
 
 ### Dagli errori agli interventi
 
-Una volta individuate le categorie di errore, bisogna capire da dove vengono e come correggerle.
-Un elenco di categorie per esempio:
-
+Una volta individuate le categorie di errore, bisogna capire da dove vengono e come correggerle. Ecco le categorie più comuni:
 
 | Categoria di errore | Sintomi tipici | Cause probabili |
 |:---|:---|:---|
@@ -199,9 +197,9 @@ Un elenco di categorie per esempio:
 | Overconfidence (eccesso di sicurezza) | Risposte sbagliate con alta confidenza, non si astiene mai | Nessun target che esprima incertezza |
 | Fragilità al cambio di distribuzione | Peggiora con parafrasi o domini nuovi | Input poco vari; overfitting sui template |
 
-Per ogni categoria, la correzione può passare dal fine-tuning (cambiando i dati) o dal RL (cambiando le preferenze o i grader):
+Per ogni categoria la correzione può passare dal fine-tuning, cambiando i dati, oppure dall'RL, cambiando le preferenze o i grader:
 
-| Categoria di errore | Intervento con il fine-tuning | Intervento con il RL |
+| Categoria di errore | Intervento con il fine-tuning | Intervento con l'RL |
 |:---|:---|:---|
 | Factuality / hallucination | Risposte condizionate al contesto, con citazioni obbligatorie | Preferenze che premiano le risposte ancorate e penalizzano quelle non supportate |
 | Ragionamento | CoT di qualità con verifiche nei target; rejection sampling (generare k risposte e tenere la migliore) | Preferenze per sequenze di passaggi corrette e una verifica finale |
@@ -221,7 +219,7 @@ Per ogni categoria, la correzione può passare dal fine-tuning (cambiando i dati
 
 Tra gli errori, uno dei più studiati nella ricerca è il **catastrophic forgetting** (dimenticanza catastrofica). Succede durante il fine-tuning, soprattutto con dataset molto grandi o con molte epoche: il modello impara il nuovo compito, ma intanto dimentica capacità che aveva acquisito nel pre-training.
 
-Esistono molte tecniche per contrastarlo, ma una delle più efficaci è anche la più semplice: **mescolare ai dati di fine-tuning una piccola quantità di dati di pre-training**. Anche solo l'1% aiuta il modello a non dimenticare. Con la libreria `datasets` di Hugging Face si fa così:
+Esistono molte tecniche per contrastarlo, ma una delle più efficaci è anche la più semplice: mescolare ai dati di fine-tuning una piccola quantità di dati di pre-training. Anche solo l'1% aiuta il modello a non dimenticare. Con la libreria `datasets` di Hugging Face si fa così:
 
 ```python
 from datasets import interleave_datasets
@@ -234,15 +232,15 @@ dati_misti = interleave_datasets(
 )
 ```
 
-Vale però un consiglio generale, che si applica a ogni tipo di errore: **non correggere ciò che non è un problema**. Se gli eval non mostrano segni di dimenticanza, non serve aggiungere dati di pre-training. Ogni correzione ha un costo e può introdurre problemi nuovi.
+Vale però un consiglio generale, che si applica a ogni tipo di errore: non correggere ciò che non è un problema. Se gli eval non mostrano segni di dimenticanza, non serve aggiungere dati di pre-training. Ogni correzione ha un costo e può introdurre problemi nuovi.
 
 ### Come investire negli eval
 
-Tutta l'error analysis si regge sugli eval. Se gli eval sono sbagliati, si analizzano gli errori sbagliati. E' quindi necessario definire quanto devono essere grandi, come farli crescere e quali qualità devono avere.
+Tutta l'error analysis si regge sugli eval. Se gli eval sono sbagliati, si analizzano gli errori sbagliati. È quindi necessario decidere quanto devono essere grandi, come farli crescere e quali qualità devono avere.
 
 #### Partire in piccolo
 
-L'istinto, quando si decide di investire negli eval, è costruire subito un dataset enorme: matematica, fisica, storia, politica, sport, tecnologia, finanza, con migliaia di esempi etichettati da annotatori pagati. **È un errore.** Si spende molto, si aspetta molto e si ottiene un segnale confuso.
+L'istinto, quando si decide di investire negli eval, è costruire subito un dataset enorme: matematica, fisica, storia, politica, sport, tecnologia, finanza, con migliaia di esempi etichettati da annotatori pagati. È un errore: si spende molto, si aspetta molto e si ottiene un segnale confuso.
 
 Conviene invece partire in piccolo. Per esempio:
 
@@ -250,7 +248,7 @@ Conviene invece partire in piccolo. Per esempio:
 - **poche metriche** chiare, come l'accuratezza dei fatti e il rispetto di un limite di 100 parole;
 - **un solo esperto interno** che annota tutto, così i giudizi sono coerenti.
 
-Un eval così si costruisce in pochi giorni, e già nella prima settimana dà indicazioni utili:
+Un eval così si costruisce in pochi giorni e già nella prima settimana dà indicazioni utili:
 
 | Problema osservato | Intervento |
 |:---|:---|
@@ -259,17 +257,17 @@ Un eval così si costruisce in pochi giorni, e già nella prima settimana dà in
 
 #### Crescere in modo esponenziale
 
-Quando il modello migliora sull'eval piccolo, si allarga la copertura, in due direzioni: sui **fallimenti** osservati, per capirli meglio, e sulle **nuove capacità** o i nuovi domini da valutare, come la scienza o la politica.
+Quando il modello migliora sull'eval piccolo, si allarga la copertura in due direzioni. La prima sono i **fallimenti** osservati, da capire meglio. La seconda sono le **nuove capacità** o i nuovi domini da valutare, come la scienza o la politica.
 
 La crescita tende a essere esponenziale, non lineare: da 20 esempi a 200, poi a 2.000, poi a 20.000. Ogni volta si moltiplica per dieci, perché la frontiera da coprire si allarga rapidamente.
 
-C'è anche un'indicazione sul livello di difficoltà: **un eval utile non deve essere superato al 100%**. Se il modello risponde bene a tutto, l'eval non sta più misurando la frontiera delle sue capacità e non dice più dove lavorare. Una buona regola è tenere l'accuratezza intorno all'**80% al massimo**, aggiungendo esempi più difficili quando la si supera.
+C'è anche un'indicazione sul livello di difficoltà: un eval utile non deve essere superato al 100%. Se il modello risponde bene a tutto, l'eval non sta più misurando la frontiera delle sue capacità e non dice più dove lavorare. Una buona regola è tenere l'accuratezza intorno all'80% al massimo, aggiungendo esempi più difficili quando la si supera.
 
 #### Rappresentativi
 
-Un eval deve rispecchiare **come gli utenti usano davvero il modello**. Immaginiamo un modello di matematica i cui eval contengono solo domande di matematica. Un utente scrive *"Ciao, come va?"* e il modello risponde *"4"*. Gli eval non potevano accorgersene, perché non contenevano nessuna domanda fuori tema.
+Un eval deve rispecchiare il modo in cui gli utenti usano il modello. Immaginiamo un modello di matematica i cui eval contengono solo domande di matematica. Un utente scrive *"Ciao, come va?"* e il modello risponde *"4"*. Gli eval non potevano accorgersene, perché non contenevano nessuna domanda fuori tema.
 
-La correzione passa prima dagli eval: si aggiungono domande fuori tema con la risposta attesa, per esempio *"Mi dispiace, rispondo solo a problemi di matematica"*. Poi si aggiungono esempi simili al training, e il modello impara a gestirle.
+La correzione passa prima dagli eval: si aggiungono domande fuori tema con la risposta attesa, per esempio *"Mi dispiace, rispondo solo a problemi di matematica"*. Poi si aggiungono esempi simili al training e il modello impara a gestirle.
 
 Conta anche la **proporzione**. Se gli utenti fanno l'80% di domande conversazionali e il 20% di matematica, ma gli eval contengono il 90% di conversazione e solo il 10% di matematica, l'accuratezza complessiva sull'eval può salire mentre gli utenti si lamentano: *"Perché è così scarso in matematica?"*. L'eval dava troppo poco peso a ciò che conta per loro.
 
@@ -286,7 +284,7 @@ accuratezza_pesata = sum(accuratezza_per_categoria[c] * traffico_reale[c]
 
 #### Azionabili
 
-Lo scopo dell'error analysis è correggere il modello, quindi gli eval devono essere **azionabili**: ogni errore deve indicare un intervento sui dati o sul training. Se gli eval mostrano che il modello sbaglia le divisioni, il passo successivo è chiaro: raccogliere dati di divisione. Ed è un altro motivo per tenere gli eval intorno all'80%: gli errori restanti sono la lista di ciò che c'è da fare.
+Lo scopo dell'error analysis è correggere il modello, quindi gli eval devono essere **azionabili**: ogni errore deve indicare un intervento sui dati o sul training. Se gli eval mostrano che il modello sbaglia le divisioni, il passo successivo è chiaro: raccogliere dati di divisione. È anche un altro motivo per tenere gli eval intorno all'80%: gli errori restanti sono la lista di ciò che c'è da fare.
 
 Per un modello di matematica, una tabella per tipo di operazione rende tutto molto concreto:
 
@@ -295,11 +293,11 @@ Per un modello di matematica, una tabella per tipo di operazione rende tutto mol
 | Addizione | 100% | Nessuno | Nessun dato nuovo |
 | Moltiplicazione | 95% | Errori occasionali con numeri grandi | Pochi esempi di fine-tuning con numeri grandi |
 | Divisione | 20% | Errori sistematici, decimali sbagliati, troncamenti | Raccogliere problemi di divisione mirati: interi, decimali, casi limite |
-| Espressioni miste | 60% | Falliscono i passaggi con le divisioni | Esempi con divisioni dentro problemi a più passi; esempi di ragionamento sulle divisioni nel RL |
+| Espressioni miste | 60% | Falliscono i passaggi con le divisioni | Esempi con divisioni dentro problemi a più passi; esempi di ragionamento sulle divisioni nell'RL |
 
 #### Affidabili
 
-L'ultima qualità è l'**affidabilità**: bisogna potersi fidare delle differenze tra un esperimento e l'altro. Con tutti gli esperimenti che l'error analysis richiede, è fondamentale sapere se il modello B è davvero migliore del modello A, o se la differenza è solo rumore.
+L'ultima qualità è l'**affidabilità**: bisogna potersi fidare delle differenze tra un esperimento e l'altro. Con tutti gli esperimenti che l'error analysis richiede, serve sapere se il modello B è migliore del modello A o se la differenza è solo rumore.
 
 Un esempio:
 
@@ -307,14 +305,14 @@ Un esempio:
 |:---|:---|:---|:---|
 | Matematica, 100 domande | 90% | 82% | A è chiaramente migliore |
 | Solo divisioni, **5** domande | 0% | 100% | B è nettamente migliore sulle divisioni… ma con 5 domande? |
-| Solo divisioni, **200** domande | 5% | 92% | Con più domande il segnale è stabile: B è davvero più forte sulle divisioni |
+| Solo divisioni, **200** domande | 5% | 92% | Con più domande il segnale è stabile: B è più forte sulle divisioni |
 
 Con 5 domande, basta una risposta diversa per spostare il punteggio di 20 punti. Il problema si vede bene calcolando un **intervallo di confidenza**, cioè l'intervallo in cui si trova plausibilmente la vera accuratezza del modello.
 
 ![Incertezza dell'accuratezza al variare del numero di esempi](/assets/images/post-training/affidabilita-eval.png)
 _A sinistra: con un'accuratezza dell'80%, il margine di incertezza scende da ±29 punti con 5 esempi a ±6 con 200. A destra: gli intervalli dell'esempio sulle divisioni._
 
-Con 5 domande, il vero punteggio del modello B sulle divisioni potrebbe essere il 57% come il 100%. Con 200 domande l'intervallo si stringe a pochi punti, e la conclusione diventa solida. Anche la differenza complessiva di 8 punti su 100 domande (90% contro 82%) è meno netta di quanto sembri: gli intervalli dei due modelli, circa 83–95% e 73–88%, si sovrappongono.
+Con 5 domande, il vero punteggio del modello B sulle divisioni potrebbe essere il 57% come il 100%. Con 200 domande l'intervallo si stringe a pochi punti e la conclusione diventa solida. Anche la differenza complessiva di 8 punti su 100 domande, tra il 90% e l'82%, è meno netta di quanto sembri: gli intervalli dei due modelli, circa 83–95% e 73–88%, si sovrappongono.
 
 Per una singola accuratezza, l'intervallo si calcola con una formula chiusa, l'**intervallo di Wilson**, che funziona bene anche con pochi esempi:
 
@@ -344,16 +342,16 @@ diff, (basso, alto) = differenza_bootstrap(risultati_a, risultati_b)
 print(f"A - B = {diff:+.3f}, intervallo al 95%: [{basso:+.3f}, {alto:+.3f}]")
 ```
 
-Ricampionare le domande insieme per i due modelli tiene conto del fatto che alcune domande sono difficili per entrambi, e rende il confronto molto più preciso che confrontare due intervalli separati.
+Ricampionare le domande insieme per i due modelli tiene conto del fatto che alcune domande sono difficili per entrambi. Il confronto diventa così molto più preciso che con due intervalli separati.
 
 L'affidabilità però non dipende solo dal numero di esempi, ma dalla **stabilità delle conclusioni**. Il training stesso ha una componente casuale: due fine-tuning identici con seed diversi possono dare risultati diversi. Quando possibile si ripete quindi l'esperimento con più seed e si confrontano le medie, per esempio con un **t-test** (`scipy.stats.ttest_ind`). Per lo stesso motivo conviene una **copertura ampia**: un modello che migliora su molte dimensioni diverse dà una conclusione più solida di uno che migliora su un solo sottoinsieme.
 
 ### Cosa portare a casa
 
-L'**error analysis** aiuta a capire come il modello sbaglia e a trovare i dati e le preferenze per correggerlo. Scompone gli errori, li raggruppa e collega ogni gruppo a un intervento. È un processo ricorsivo, fatto di esperimenti piccoli e veloci, e la sua qualità decide quanti esperimenti servono per arrivare al modello migliore.
+L'**error analysis** aiuta a capire come il modello sbaglia e a trovare i dati e le preferenze per correggerlo. Scompone gli errori, li raggruppa e collega ogni gruppo a un intervento. È un processo ricorsivo, fatto di esperimenti piccoli e veloci. La sua qualità decide quanti esperimenti servono per arrivare al modello migliore.
 
-Un singolo esempio non basta per una diagnosi. Gli errori si raggruppano con gli **embedding e il k-means**, che li dividono per argomento, e con un **LLM**, che li classifica per tipo di errore. Ogni categoria di errore ha cause tipiche e correzioni specifiche, nei dati di fine-tuning o nei segnali del RL, e un errore che non si presenta non va corretto.
+Un singolo esempio non basta per una diagnosi. Gli errori si raggruppano con gli **embedding e il k-means**, che li dividono per argomento. Un **LLM** li classifica invece per tipo di errore. Ogni categoria di errore ha cause tipiche e correzioni specifiche, nei dati di fine-tuning o nei segnali dell'RL. Un errore che non si presenta non va corretto.
 
-Gli eval vanno costruiti partendo **in piccolo** e facendoli crescere in modo esponenziale, tenendo l'accuratezza intorno all'80%. Devono essere **rappresentativi** dell'uso reale, **azionabili**, cioè collegati a un intervento concreto, e **affidabili**, con abbastanza esempi e verifiche statistiche per fidarsi delle differenze tra un esperimento e l'altro.
+Gli eval vanno costruiti partendo **in piccolo** e facendoli crescere in modo esponenziale, tenendo l'accuratezza intorno all'80%. Devono essere **rappresentativi** dell'uso reale e **azionabili**, cioè collegati a un intervento concreto. Devono anche essere **affidabili**, con abbastanza esempi e verifiche statistiche per fidarsi delle differenze tra un esperimento e l'altro.
 
-Nel [prossimo articolo](https://bigghis.github.io/posts/POST-TRAINING-EVAL-LAB/) metteremo in pratica tutto il ciclo: valuteremo un modello di matematica, classificheremo i suoi errori, sceglieremo dati di training mirati e misureremo se il fine-tuning ha davvero migliorato il modello.
+Nel [prossimo articolo](https://bigghis.github.io/posts/POST-TRAINING-EVAL-LAB/) mettiamo in pratica tutto il ciclo su un modello di matematica, fino a misurare se il fine-tuning lo ha migliorato.
