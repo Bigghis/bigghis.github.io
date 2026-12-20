@@ -142,7 +142,7 @@ To decide whether a model is better than the previous one, I use a set of real r
 
 #### First fine-tuning
 
-Without training, Qwen3-0.6B gets almost every receipt wrong, so fine-tuning is required. To the mix described above I added three datasets generated with my own scripts: card terminal receipts with no items, receipts in the *documento commerciale* format defined by the Italian Revenue Agency and receipts from various kinds of shops, labeled with each item's category. The first LoRA fine-tuning, with JSON output, gets the model to read more than half of the receipts correctly. From here on it is the reference I compare later versions against.
+Without training, Qwen3-0.6B gets almost every receipt wrong, so fine-tuning is required. To the mix described above I added three datasets generated with my own scripts: card terminal receipts with no items, receipts in the *documento commerciale* format defined by the Italian Revenue Agency and receipts from various kinds of shops, labeled with each item's category. To choose the configuration I compared the loss on synthetic receipts held out from training, before looking at the real ones. LoRA with rank 16 and a learning rate of 4e-4 beat LoRA with rank 64 at the same learning rate and full fine-tuning at 2e-5, and it became the recipe for the later trainings, with 3 epochs and cosine decay. As the optimizer I kept the Hugging Face Transformers default, AdamW without weight decay, without trying alternatives. The first LoRA fine-tuning, with JSON output, gets the model to read more than half of the receipts correctly. From here on it is the reference I compare later versions against.
 
 #### Errors found and data fixes
 
@@ -177,7 +177,7 @@ The last row is made only of tabs, because none of the six final fields appears 
 
 #### Abbreviated item names
 
-Household, personal care and pet items stayed weak, because cash registers print abbreviated names such as `FINISH LAVAST.`, a dishwasher detergent, that the model did not recognize. I built a new dataset with many names of this kind taken from supermarket catalogs. For training I also used the same prompt as the app. The overall result got worse and the most frequent error became a different one, namely restaurant dishes mistaken for groceries or beverages. A few small rounds of targeted fixes did not change things beyond the noise.
+Household, personal care and pet items stayed weak, because cash registers print abbreviated names such as `FINISH LAVAST.`, a dishwasher detergent, that the model did not recognize. I built a new dataset with many names of this kind taken from supermarket catalogs. For training I also used the same prompt as the app. On this data I repeated the learning rate choice from the base model, trying 1e-4, 2e-4, 4e-4 and 8e-4, with a loss of 0.0360, 0.0315, 0.0309 and 0.0307. I kept 8e-4, although above 2e-4 the differences are minimal. The overall result got worse and the most frequent error became a different one, namely restaurant dishes mistaken for groceries or beverages. A few small rounds of targeted fixes, starting from the already trained model with a learning rate of 5e-5 for a single epoch, did not change things beyond the noise.
 
 ### Quantization and speed
 

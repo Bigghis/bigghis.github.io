@@ -143,7 +143,7 @@ Per decidere se un modello è migliore del precedente uso un insieme di scontrin
 
 #### Primo fine-tuning
 
-Senza addestramento Qwen3-0.6B sbaglia quasi tutti gli scontrini, quindi il fine-tuning è indispensabile. Al mix descritto sopra ho aggiunto tre dataset generati con script miei: scontrini nel formato del documento commerciale previsto dall'Agenzia delle Entrate, scontrini di vari tipi di negozio con la categoria di ogni articolo e ricevute del POS senza articoli. Il primo fine-tuning con LoRA, con output in JSON, porta il modello a leggere correttamente più della metà degli scontrini. Da qui in poi è il riferimento con cui confronto le versioni successive.
+Senza addestramento Qwen3-0.6B sbaglia quasi tutti gli scontrini, quindi il fine-tuning è indispensabile. Al mix descritto sopra ho aggiunto tre dataset generati con script miei: scontrini nel formato del documento commerciale previsto dall'Agenzia delle Entrate, scontrini di vari tipi di negozio con la categoria di ogni articolo e ricevute del POS senza articoli. Per scegliere la configurazione ho confrontato la loss su scontrini sintetici esclusi dal training, prima di guardare quelli reali. LoRA con rank 16 e learning rate 4e-4 ha battuto LoRA con rank 64 allo stesso learning rate e il full fine-tuning a 2e-5, ed è diventata la ricetta dei training successivi, con 3 epoche e decadimento a coseno. Come optimizer ho lasciato quello predefinito di Hugging Face Transformers, AdamW senza weight decay, senza cercare alternative. Il primo fine-tuning con LoRA, con output in JSON, porta il modello a leggere correttamente più della metà degli scontrini. Da qui in poi è il riferimento con cui confronto le versioni successive.
 
 #### Errori trovati e correzioni sui dati
 
@@ -178,7 +178,7 @@ L'ultima riga è fatta solo di tabulazioni, perché nel testo letto dall'OCR non
 
 #### Nomi abbreviati delle voci di spesa
 
-Gli articoli di casa, cura della persona e animali restavano deboli, perché le casse stampano nomi abbreviati come `FINISH LAVAST.` che il modello non riconosceva. Ho creato un nuovo dataset con molti nomi di questo tipo presi da cataloghi di supermercati. Per l'addestramento ho usato anche lo stesso prompt dell'app. Il risultato complessivo è peggiorato e l'errore più frequente è diventato un altro, cioè i piatti da ristorante scambiati per alimentari o bevande. Alcuni piccoli round di correzione mirata non hanno cambiato le cose oltre il rumore.
+Gli articoli di casa, cura della persona e animali restavano deboli, perché le casse stampano nomi abbreviati come `FINISH LAVAST.` che il modello non riconosceva. Ho creato un nuovo dataset con molti nomi di questo tipo presi da cataloghi di supermercati. Per l'addestramento ho usato anche lo stesso prompt dell'app. Su questi dati ho ripetuto dal modello base la scelta del learning rate, provando 1e-4, 2e-4, 4e-4 e 8e-4, con una loss di 0,0360, 0,0315, 0,0309 e 0,0307. Ho tenuto 8e-4, anche se oltre 2e-4 le differenze sono minime. Il risultato complessivo è peggiorato e l'errore più frequente è diventato un altro, cioè i piatti da ristorante scambiati per alimentari o bevande. Alcuni piccoli round di correzione mirata, ripartendo dal modello già addestrato con learning rate 5e-5 per una sola epoca, non hanno cambiato le cose oltre il rumore.
 
 ### Quantizzazione e velocità
 
