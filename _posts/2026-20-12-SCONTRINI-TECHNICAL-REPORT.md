@@ -1,5 +1,5 @@
 ---
-title: "Un'app che legge e cataloga gli scontrini usando reti neurali che vengono eseguite sullo smartphone e che sono state addestrate con dataset sintetici e valutate con dati reali"
+title: "Un'app che cataloga gli scontrini con reti neurali sullo smartphone, addestrate su dati sintetici"
 description: "Report tecnico su due pipeline che trasformano la foto di uno scontrino in dati strutturati direttamente sul telefono."
 date: 2026-12-20 16:00:00 +0100
 categories: [LLM, Post-Training]
@@ -307,8 +307,5 @@ Per il tagger non esisteva nessuno scontrino etichettato token per token e annot
 
 Prima di addestrare il categorizer ho provato una regola di poche righe, che sulle categorie ha ottenuto gli stessi risultati di Qwen3. Oltre a fissare un riferimento da battere, la regola ha mostrato che la categoria dipende soprattutto dal tipo di scontrino e solo in parte dal nome dell'articolo. Da questa osservazione è nata l'architettura del categorizer, che guarda sia il nome dell'articolo sia l'intera finestra di testo.
 
-#### La quantizzazione non colpisce tutti i layer allo stesso modo
-
-Con l'encoder la quantizzazione int8 standard ha rotto il tagger, ma il danno era concentrato in pochi layer, le proiezioni di uscita dei feed-forward. Tenendo solo quelli in fp32 il tagger è tornato quasi al livello originale. Quando la quantizzazione rompe un modello conviene cercare quali layer soffrono di più, invece di rinunciare alla quantizzazione in blocco.
 
 
