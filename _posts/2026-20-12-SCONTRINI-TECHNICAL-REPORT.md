@@ -27,7 +27,7 @@ La lettura della foto, l'individuazione dei dati e la loro catalogazione sono af
 
 Avendo come vincolo principale di non usare modelli in cloud e potendo sfruttare solo la potenza relativamente ridotta di uno smartphone, è stato necessario fin da subito usare modelli piccoli, ben addestrati e soprattutto veloci, perché le elaborazioni troppo lunghe consumano batteria e anche la pazienza dell'utente 😅
 
-Per estrarre il testo dalle foto ho usato **docTR**, una libreria OCR open source con due reti: `db_mobilenet_v3_large` trova le zone di testo e `crnn_vgg16_bn` ne legge i caratteri. Le ho usate già addestrate ed esportate in ONNX. Sullo smartphone leggono uno scontrino in meno di 2 secondi.
+Per estrarre il testo dalle foto ho usato [**docTR**](https://github.com/mindee/doctr){:target="_blank"}, una libreria OCR open source con due reti: `db_mobilenet_v3_large` trova le zone di testo e `crnn_vgg16_bn` ne legge i caratteri. Le ho usate già addestrate ed esportate in ONNX. Sullo smartphone leggono uno scontrino in meno di 2 secondi.
 
 Il testo estratto passa poi a modelli open weights che ho sottoposto a post-training su dataset di scontrini presi da Hugging Face e su dataset sintetici generati a partire da esempi reali. Gli scontrini reali, invece, li ho tenuti da parte e usati solo per la valutazione.
 
@@ -40,7 +40,7 @@ Ho creato due versioni di pipeline di modelli:
 
 - **Versione generativa.** Il testo OCR va a **Qwen3-0.6B**. L'ho sottoposto a fine-tuning con LoRA, quantizzato in GGUF ed eseguito con llama.cpp sullo smartphone. Il modello *scrive* la risposta token per token, come griglia compatta separata da tab. Sul Pixel 8 uno scontrino medio richiede circa 40 secondi.
 
-- **Versione discriminativa.** Il testo OCR va a un **encoder** multilingue MiniLM da 107M di parametri che *etichetta* ogni pezzo di testo: nome articolo, prezzo, sconto, totale e così via. Un insieme di regole deterministiche ricostruisce lo scontrino dalle etichette. Un secondo encoder, che condivide con il primo l'embedding table', assegna la categoria di ogni articolo. Entrambi girano come modelli ONNX. Sul Pixel 8 uno scontrino medio richiede circa 300 millisecondi.
+- **Versione discriminativa.** Il testo OCR va a un **encoder** multilingue MiniLM da 107M di parametri che *etichetta* ogni pezzo di testo: nome articolo, prezzo, sconto, totale e così via. Un insieme di regole deterministiche ricostruisce lo scontrino dalle etichette. Un secondo encoder, che condivide con il primo l'embedding table', assegna la categoria di ogni articolo. Entrambi girano come modelli ONNX. Sul Pixel 8 uno scontrino medio richiede circa 300 ms dopo l'OCR, poco più di 2 secondi in tutto.
 
 Il racconto segue l'ordine cronologico del lavoro, partendo dalla prima architettura e dalle iterazioni di valutazione e fine-tuning che l'hanno seguita.
 
@@ -66,9 +66,9 @@ flowchart TB
 
 ### Dataset per il fine-tuning
 
-Come base di partenza, ho usato [synthetic-receipts-ocr](https://huggingface.co/datasets/albertobarnabo/synthetic-receipts-ocr), un dataset pubblico di scontrini sintetici in più lingue disponibile su Hugging Face. Ne ho tenuto solo la parte italiana, circa 4.800 scontrini, ognuno con la sua immagine e l'annotazione dei campi da estrarre. Per evitare che il modello si abitui a un solo formato, ho aggiunto con uno script alcune variazioni di layout che negli scontrini veri si incontrano spesso: articoli acquistati più volte stampati su righe separate, a volte lontane tra loro, righe di subtotale, colonna dell'IVA e sconti.  
+Come base di partenza, ho usato [synthetic-receipts-ocr](https://huggingface.co/datasets/albertobarnabo/synthetic-receipts-ocr){:target="_blank"}, un dataset pubblico di scontrini sintetici in più lingue disponibile su Hugging Face. Ne ho tenuto solo la parte italiana, circa 4.800 scontrini, ognuno con la sua immagine e l'annotazione dei campi da estrarre. Per evitare che il modello si abitui a un solo formato, ho aggiunto con uno script alcune variazioni di layout che negli scontrini veri si incontrano spesso: articoli acquistati più volte stampati su righe separate, a volte lontane tra loro, righe di subtotale, colonna dell'IVA e sconti.  
 
-Accanto a questi ho usato [**CORD**](https://huggingface.co/datasets/naver-clova-ix/cord-v2), un dataset pubblico disponibile su Hugging Face con circa 1.000 scontrini indonesiani reali già annotati. Può sembrare strano addestrare su scontrini indonesiani un modello che deve leggere scontrini italiani, ma un layout diverso fa da contrappeso e aiuta il modello a generalizzare. Me ne sono accorto in un esperimento in cui ho provato a toglierlo: l'accuratezza sugli scontrini reali è crollata e il modello ha iniziato ad attaccare l'aliquota IVA ai nomi degli articoli.  
+Accanto a questi ho usato [**CORD**](https://huggingface.co/datasets/naver-clova-ix/cord-v2){:target="_blank"}, un dataset pubblico disponibile su Hugging Face con circa 1.000 scontrini indonesiani reali già annotati. Può sembrare strano addestrare su scontrini indonesiani un modello che deve leggere scontrini italiani, ma un layout diverso fa da contrappeso e aiuta il modello a generalizzare. Me ne sono accorto in un esperimento in cui ho provato a toglierlo: l'accuratezza sugli scontrini reali è crollata e il modello ha iniziato ad attaccare l'aliquota IVA ai nomi degli articoli.  
 
 #### Com'è fatto un esempio di training
 
@@ -109,6 +109,7 @@ NUII 3 STECCHI BURRO 3,99 C
 POLPA IN ARROSTO VIT 7.16 C
 CONAD SPORTINE GRAND 0.12 D
 TON SUP NAT G56X3+1 3.99 C
+15/03/24 18:42
 --- FINE ---
 ```
 
@@ -118,8 +119,8 @@ L'output è il JSON che il modello deve generare, indentato per leggibilità.
 {
   "merchant": "CONAD",
   "tax_id": "P.Iva: 02921290421",
-  "date": null,
-  "time": null,
+  "date": "15/03/24",
+  "time": "18:42",
   "currency": "EUR",
   "lines": [
     {"name": "NUII 3 STECCHI BURRO", "qty": "1", "price": "3,99", "category": "alimentari"},
@@ -165,7 +166,7 @@ Sul telefono il tempo di risposta dipende dal numero di token da generare. Nel J
 La griglia ha una posizione fissa per ogni campo. La prima riga contiene esercente, partita IVA, data, ora e valuta. Segue una riga per ogni articolo con nome, quantità, prezzo e categoria. L'ultima riga contiene subtotale, IVA, totale, metodo di pagamento, contanti versati e resto. Un campo che manca resta una cella vuota. Per lo scontrino Conad dell'esempio precedente il modello genera questa risposta, dove `⇥` indica il carattere di tabulazione.
 
 ```text
-CONAD⇥P.Iva: 02921290421⇥⇥⇥EUR
+CONAD⇥P.Iva: 02921290421⇥15/03/24⇥18:42⇥EUR
 NUII 3 STECCHI BURRO⇥1⇥3,99⇥alimentari
 POLPA IN ARROSTO VIT⇥1⇥7.16⇥alimentari
 CONAD SPORTINE GRAND⇥1⇥0.12⇥altro
@@ -173,7 +174,7 @@ TON SUP NAT G56X3+1⇥1⇥3.99⇥alimentari
 ⇥⇥⇥⇥⇥
 ```
 
-Data e ora mancano, quindi nella prima riga restano due celle vuote tra la partita IVA e la valuta. L'ultima riga è fatta solo di tabulazioni, perché nel testo letto dall'OCR non c'è nessuno dei sei campi finali. Rispetto al JSON spariscono i nomi delle chiavi, le virgolette e le parentesi, che il modello dovrebbe generare un token alla volta. Sul telefono la generazione si accorcia così di qualche secondo.
+L'ultima riga è fatta solo di tabulazioni, perché nel testo letto dall'OCR non c'è nessuno dei sei campi finali. Rispetto al JSON spariscono i nomi delle chiavi, le virgolette e le parentesi, che il modello dovrebbe generare un token alla volta. Sul telefono la generazione si accorcia così di qualche secondo.
 
 #### Nomi abbreviati delle voci di spesa
 
@@ -188,7 +189,7 @@ Generare la risposta token per token richiede però circa 40 secondi per uno sco
 
 Guardando le risposte di Qwen3 mi sono accorto che quasi ogni token generato è già presente nel testo OCR. Nome dell'articolo, prezzo e totale vengono letteralmente copiati così come sono. Il modello impiega quindi decine di secondi a riscrivere un token alla volta per copiare del testo che ha già davanti e metterlo in un JSON. Il compito si può allora riformulare. Invece di generare lo scontrino, basta indicare quale pezzo del testo è un nome di articolo, quale è un prezzo, quale è il totale e quale non serve. Questo approccio si chiama estrazione di informazioni per **classificazione di token**.
 
-L'idea mi è venuta dal progetto open source [newmean-ai/pii](https://github.com/newmean-ai/pii), che riconosce i dati personali in un testo con un modello di pochi milioni di parametri. Il modello è addestrato su oltre un milione di testi sintetici le cui etichette nascono insieme al testo. Lo stesso schema, un modello piccolo che etichetta più una fabbrica di dati già etichettati, può essere adattato anche agli scontrini.
+L'idea mi è venuta dal progetto open source [newmean-ai/pii](https://github.com/newmean-ai/pii){:target="_blank"}, che riconosce i dati personali in un testo con un modello di pochi milioni di parametri. Il modello è addestrato su oltre un milione di testi sintetici le cui etichette nascono insieme al testo. Lo stesso schema, un modello piccolo che etichetta più una fabbrica di dati già etichettati, può essere adattato anche agli scontrini.
 
 La lettura della foto resta affidata a docTR, come nella versione generativa.
 
@@ -221,7 +222,7 @@ Qwen3 è un **decoder**: ogni token vede solo quelli precedenti e la rete produc
 
 Un encoder, come BERT, legge invece il testo intero in una volta e ogni token vede sia quelli prima sia quelli dopo. Per ogni token produce un vettore che una **testa di classificazione**, cioè un layer lineare, trasforma in un'etichetta. Lo scontrino si etichetta così con un solo passaggio attraverso la rete.
 
-Come encoder ho scelto [mMiniLMv2-L6-H384](https://huggingface.co/nreimers/mMiniLMv2-L6-H384-distilled-from-XLMR-Large), una versione multilingue di MiniLM ottenuta per **distillazione** da XLM-R Large, cioè addestrata a imitare un modello più grande. Ha 6 layer e vettori di dimensione 384, per 107M di parametri in tutto. L'**embedding table**, cioè la tabella che rappresenta i 250.000 token possibili in formato vettoriale, occupa circa 96M di parametri, quasi tutto il modello. Per ogni token però basta leggerne una riga, senza effettuare calcoli. I calcoli avvengono nei layer del transformer, che hanno solo circa 11M di parametri contro i circa 440M di Qwen3-0.6B, embedding table esclusa.
+Come encoder ho scelto [mMiniLMv2-L6-H384](https://huggingface.co/nreimers/mMiniLMv2-L6-H384-distilled-from-XLMR-Large){:target="_blank"}, una versione multilingue di MiniLM ottenuta per **distillazione** da XLM-R Large, cioè addestrata a imitare un modello più grande. Ha 6 layer e vettori di dimensione 384, per 107M di parametri in tutto. L'**embedding table**, cioè la tabella che rappresenta i 250.000 token possibili in formato vettoriale, occupa circa 96M di parametri, quasi tutto il modello. Per ogni token però basta leggerne una riga, senza effettuare calcoli. I calcoli avvengono nei layer del transformer, che hanno solo circa 11M di parametri contro i circa 440M di Qwen3-0.6B, embedding table esclusa.
 
 #### Un'etichetta per ogni token
 

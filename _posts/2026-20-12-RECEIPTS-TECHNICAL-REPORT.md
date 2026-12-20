@@ -27,7 +27,7 @@ Reading the photo, finding the data and cataloging it are handled by neural netw
 
 My main constraint was to avoid cloud models and rely only on the relatively limited power of a smartphone. From the start this meant small, well-trained and above all fast models, because long processing drains both the battery and the user's patience 😅
 
-To extract the text from the photos I used **docTR**, an open source OCR library with two networks: `db_mobilenet_v3_large` finds the text regions and `crnn_vgg16_bn` reads their characters. I used them pretrained and exported to ONNX. On the smartphone they read a receipt in under 2 seconds.
+To extract the text from the photos I used [**docTR**](https://github.com/mindee/doctr){:target="_blank"}, an open source OCR library with two networks: `db_mobilenet_v3_large` finds the text regions and `crnn_vgg16_bn` reads their characters. I used them pretrained and exported to ONNX. On the smartphone they read a receipt in under 2 seconds.
 
 The extracted text then goes to open-weights models that I post-trained on receipt datasets from Hugging Face and on synthetic datasets generated from real examples. I kept the real receipts aside and used them only for evaluation.
 
@@ -39,7 +39,7 @@ As the target device I used a Google Pixel 8 (Tensor G3, 8 GB of RAM, Android 16
 I built two versions of the model pipeline:
 
 - **Generative version.** The OCR text goes to **Qwen3-0.6B**. I fine-tuned it with LoRA, quantized it to GGUF and ran it with llama.cpp on the smartphone. The model *writes* the answer token by token, as a compact tab-separated grid. On the Pixel 8 an average receipt takes about 40 seconds.
-- **Discriminative version.** The OCR text goes to a multilingual MiniLM **encoder** with 107M parameters that *labels* each piece of text: item name, price, discount, total and so on. A set of deterministic rules rebuilds the receipt from the labels. A second encoder, which shares the embedding table with the first, assigns each item's category. Both run as ONNX models. On the Pixel 8 an average receipt takes about 300 milliseconds.
+- **Discriminative version.** The OCR text goes to a multilingual MiniLM **encoder** with 107M parameters that *labels* each piece of text: item name, price, discount, total and so on. A set of deterministic rules rebuilds the receipt from the labels. A second encoder, which shares the embedding table with the first, assigns each item's category. Both run as ONNX models. On the Pixel 8 an average receipt takes about 300 ms after OCR, just over 2 seconds in total.
 
 The story follows the chronological order of the work, starting from the first architecture and the evaluation and fine-tuning iterations that followed it.
 
@@ -65,9 +65,9 @@ flowchart TB
 
 ### Fine-tuning datasets
 
-As a starting point I used [synthetic-receipts-ocr](https://huggingface.co/datasets/albertobarnabo/synthetic-receipts-ocr), a public multilingual dataset of synthetic receipts available on Hugging Face. I kept only the Italian part, about 4,800 receipts, each with its image and the annotation of the fields to extract. To keep the model from getting used to a single format, I used a script to add some layout variations that are common on real receipts: items bought several times and printed on separate lines, sometimes far apart, subtotal lines, a VAT column and discounts.
+As a starting point I used [synthetic-receipts-ocr](https://huggingface.co/datasets/albertobarnabo/synthetic-receipts-ocr){:target="_blank"}, a public multilingual dataset of synthetic receipts available on Hugging Face. I kept only the Italian part, about 4,800 receipts, each with its image and the annotation of the fields to extract. To keep the model from getting used to a single format, I used a script to add some layout variations that are common on real receipts: items bought several times and printed on separate lines, sometimes far apart, subtotal lines, a VAT column and discounts.
 
-Alongside these I used [**CORD**](https://huggingface.co/datasets/naver-clova-ix/cord-v2), a public Hugging Face dataset with about 1,000 real Indonesian receipts, already annotated. Training a model that must read Italian receipts on Indonesian ones may seem odd, but a different layout acts as a counterweight and helps the model generalize. I noticed this in an experiment where I tried removing it: accuracy on real receipts collapsed and the model started attaching the VAT rate to item names.
+Alongside these I used [**CORD**](https://huggingface.co/datasets/naver-clova-ix/cord-v2){:target="_blank"}, a public Hugging Face dataset with about 1,000 real Indonesian receipts, already annotated. Training a model that must read Italian receipts on Indonesian ones may seem odd, but a different layout acts as a counterweight and helps the model generalize. I noticed this in an experiment where I tried removing it: accuracy on real receipts collapsed and the model started attaching the VAT rate to item names.
 
 #### What a training example looks like
 
@@ -108,6 +108,7 @@ NUII 3 STECCHI BURRO 3,99 C
 POLPA IN ARROSTO VIT 7.16 C
 CONAD SPORTINE GRAND 0.12 D
 TON SUP NAT G56X3+1 3.99 C
+15/03/24 18:42
 --- FINE ---
 ```
 
@@ -117,8 +118,8 @@ The output is the JSON the model must generate, indented for readability.
 {
   "merchant": "CONAD",
   "tax_id": "P.Iva: 02921290421",
-  "date": null,
-  "time": null,
+  "date": "15/03/24",
+  "time": "18:42",
   "currency": "EUR",
   "lines": [
     {"name": "NUII 3 STECCHI BURRO", "qty": "1", "price": "3,99", "category": "alimentari"},
@@ -164,7 +165,7 @@ On the phone, response time depends on the number of tokens to generate. In JSON
 The grid has a fixed position for each field. The first row holds merchant, VAT number, date, time and currency. Then comes one row per item with name, quantity, price and category. The last row holds subtotal, VAT, total, payment method, cash given and change. A missing field stays an empty cell. For the Conad receipt in the previous example the model generates this answer, where `⇥` marks the tab character.
 
 ```text
-CONAD⇥P.Iva: 02921290421⇥⇥⇥EUR
+CONAD⇥P.Iva: 02921290421⇥15/03/24⇥18:42⇥EUR
 NUII 3 STECCHI BURRO⇥1⇥3,99⇥alimentari
 POLPA IN ARROSTO VIT⇥1⇥7.16⇥alimentari
 CONAD SPORTINE GRAND⇥1⇥0.12⇥altro
@@ -172,7 +173,7 @@ TON SUP NAT G56X3+1⇥1⇥3.99⇥alimentari
 ⇥⇥⇥⇥⇥
 ```
 
-Date and time are missing, so the first row has two empty cells between the VAT number and the currency. The last row is made only of tabs, because none of the six final fields appears in the OCR text. Compared with JSON, the grid drops the key names, quotes and brackets that the model would otherwise generate one token at a time. On the phone this cuts generation by a few seconds.
+The last row is made only of tabs, because none of the six final fields appears in the OCR text. Compared with JSON, the grid drops the key names, quotes and brackets that the model would otherwise generate one token at a time. On the phone this cuts generation by a few seconds.
 
 #### Abbreviated item names
 
@@ -187,7 +188,7 @@ Generating the answer token by token still takes about 40 seconds for an average
 
 Looking at Qwen3's answers I realized that almost every generated token is already in the OCR text. Item name, price and total are copied literally, exactly as they appear. The model therefore spends tens of seconds rewriting, one token at a time, text it already has in front of it, just to put it into a JSON. The task can be reframed. Instead of generating the receipt, it is enough to point out which piece of text is an item name, which is a price, which is the total and which is not needed. This approach is called information extraction by **token classification**.
 
-The idea came from the open source project [newmean-ai/pii](https://github.com/newmean-ai/pii), which detects personal data in a text with a model of a few million parameters. The model is trained on over a million synthetic texts whose labels are created together with the text. The same pattern, a small labeling model plus a factory of already labeled data, can be adapted to receipts too.
+The idea came from the open source project [newmean-ai/pii](https://github.com/newmean-ai/pii){:target="_blank"}, which detects personal data in a text with a model of a few million parameters. The model is trained on over a million synthetic texts whose labels are created together with the text. The same pattern, a small labeling model plus a factory of already labeled data, can be adapted to receipts too.
 
 Reading the photo is still docTR's job, as in the generative version.
 
@@ -220,7 +221,7 @@ Qwen3 is a **decoder**: each token sees only the previous ones and the network p
 
 An encoder such as BERT, instead, reads the whole text at once and each token sees both the tokens before it and those after it. For each token it produces a vector that a **classification head**, that is a linear layer, turns into a label. The whole receipt is labeled with a single pass through the network.
 
-As the encoder I chose [mMiniLMv2-L6-H384](https://huggingface.co/nreimers/mMiniLMv2-L6-H384-distilled-from-XLMR-Large), a multilingual version of MiniLM obtained by **distillation** from XLM-R Large, that is trained to imitate a larger model. It has 6 layers and vectors of size 384, for 107M parameters in total. The **embedding table**, the table that represents each of the 250,000 possible tokens as a vector, takes about 96M parameters, almost the whole model. For each token, though, the model only reads one row of it, with no computation. The computation happens in the transformer layers, which have only about 11M parameters against about 440M for Qwen3-0.6B, embedding table excluded.
+As the encoder I chose [mMiniLMv2-L6-H384](https://huggingface.co/nreimers/mMiniLMv2-L6-H384-distilled-from-XLMR-Large){:target="_blank"}, a multilingual version of MiniLM obtained by **distillation** from XLM-R Large, that is trained to imitate a larger model. It has 6 layers and vectors of size 384, for 107M parameters in total. The **embedding table**, the table that represents each of the 250,000 possible tokens as a vector, takes about 96M parameters, almost the whole model. For each token, though, the model only reads one row of it, with no computation. The computation happens in the transformer layers, which have only about 11M parameters against about 440M for Qwen3-0.6B, embedding table excluded.
 
 #### One label per token
 
