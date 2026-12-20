@@ -10,6 +10,8 @@ mermaid: true
 math: false
 ---
 
+_Questo articolo è disponibile anche in [inglese](https://bigghis.github.io/posts/RECEIPTS-TECHNICAL-REPORT/)._
+
 Ho creato un'app per smartphone che cataloga gli scontrini a partire dalle loro foto. Funziona offline, senza scambiare dati con l'esterno. Nella versione finale elabora uno scontrino in poco più di due secondi.
 
 ![Scontrini app](/assets/images/scontrini/intro.jpg){: width="360"}
