@@ -1,6 +1,6 @@
 ---
-title: "On-device receipt cataloguing: from a fine-tuned LLM to a token-tagging encoder"
-description: "Technical report on Scontrini 3 and Scontrini 4, two pipelines that turn a photo of a receipt into structured data directly on the phone."
+title: "Un'app che legge e cataloga gli scontrini usando reti neurali che vengono eseguite sullo smartphone e che sono state addestrate con dataset sintetici e valutate con dati reali"
+description: "Report tecnico su due pipeline che trasformano la foto di uno scontrino in dati strutturati direttamente sul telefono."
 date: 2026-12-20 16:00:00 +0100
 categories: [LLM, Post-Training]
 tags: [Post-Training, Fine-tuning, LoRA, Qwen3, Token Classification, Encoder, OCR, On-device, ONNX, llama.cpp, Synthetic Data]
@@ -10,33 +10,41 @@ mermaid: true
 math: false
 ---
 
-Ho creato un'app per smartphone che cataloga gli scontrini dopo averli fotografati e funziona in modalità offline, senza scambiare dati con l'esterno, ed è anche estremamente veloce :) nella sua versione finale.
+Ho creato un'app per smartphone che cataloga gli scontrini a partire dalle loro foto. Funziona offline, senza scambiare dati con l'esterno. Nella versione finale elabora uno scontrino in poco più di due secondi.
 
-Lo scopo dell'app è di estrarre dati dagli scontrini come esercente, data, ora, importi e voci di spesa. Le voci di spesa sono poi catalogate in varie categorie di spesa. 
+![Scontrini app](/assets/images/scontrini/intro.jpg){: width="360"}
 
-Una volta estratti questi dati è semplice poi creare delle statistiche e mostrare grafici nell'app.  
 
-Tutti gli aspetti che riguardano la lettura della foto, l'individuazione e catalogazione dei dati sono stati trattati usando reti neurali.
+Lo scopo dell'app è estrarre dagli scontrini dati come esercente, data, ora, importi e voci di spesa, assegnando poi ogni voce a una categoria.
 
-Avendo come vincolo principale di non usare modelli in cloud, e potendo sfruttare solo la potenza relativamente ridotta di uno smartphone per le elaborazioni, si è da subito rivelato fondamentale usare modelli piccoli, ben addestrati e soprattutto veloci, perché elaborazioni che durano troppo tempo consumano batteria e... anche la pazienza dell'utente.  
+Con questi dati è semplice costruire statistiche e grafici.
 
-Per estrarre il testo dalle foto ho usato un modello OCR basato su reti neurali open source **docTR**.
-Ho poi provveduto a prendere questo testo estratto e passarlo attraverso modelli di reti neurali open weights che ho post-trainato su dataset di scontrini presi da Hugging Face e su dataset sintetici creati in autonomia a partire da esempi reali. Gli scontrini reali, invece, li ho tenuti da parte e usati solo per la valutazione.
+![Scontrini app stats](/assets/images/scontrini/intro-charts.jpg){: width="360"}
 
-i modelli sono stati addestrati sul mio pc, in locale, sfruttando le due NVIDIA RTX 3090 (24GB ciascuna) che ho a disposizione, facendole anche lavorare in parallelo su training separati per velocizzare i tempi di addestramento durante i vari esperimenti.
-Come Dispositivo target ho usato un Google Pixel 8 (Tensor G3, 8 GB di RAM, Android 16).
+La lettura della foto, l'individuazione dei dati e la loro catalogazione sono affidate a reti neurali, affiancate da poche regole scritte a mano.
 
-### Architettura (versione generativa)
+Avendo come vincolo principale di non usare modelli in cloud e potendo sfruttare solo la potenza relativamente ridotta di uno smartphone, è stato necessario fin da subito usare modelli piccoli, ben addestrati e soprattutto veloci, perché le elaborazioni troppo lunghe consumano batteria e anche la pazienza dell'utente.
+
+Per estrarre il testo dalle foto ho usato **docTR**, una libreria OCR open source con due reti: `db_mobilenet_v3_large` trova le zone di testo e `crnn_vgg16_bn` ne legge i caratteri. Le ho usate già addestrate ed esportate in ONNX. Sullo smartphone leggono uno scontrino in meno di 2 secondi.
+
+Il testo estratto passa poi a modelli open weights che ho sottoposto a post-training su dataset di scontrini presi da Hugging Face e su dataset sintetici generati a partire da esempi reali. Gli scontrini reali, invece, li ho tenuti da parte e usati solo per la valutazione.
+
+I modelli sono stati addestrati sul mio PC, in locale, sfruttando le due NVIDIA RTX 3090 (24 GB ciascuna) che ho a disposizione, facendole anche lavorare in parallelo su training separati per accelerare gli esperimenti.
+Come dispositivo target ho usato un Google Pixel 8 (Tensor G3, 8 GB di RAM, Android 16).
+
+### Due versioni della pipeline
 
 Ho creato due versioni di pipeline di modelli:
 
-- **Scontrini 3 (generativo).** Il testo OCR va a **Qwen3-0.6B**. Lo ho sottoposto a fine-tuning con LoRA, quantizzato in GGUF ed eseguito con llama.cpp sullo smartphone. Il modello *scrive* la risposta token per token, come griglia compatta separata da tab. Sul Pixel 8 uno scontrino medio richiede **circa 30 secondi**.
+- **Versione generativa.** Il testo OCR va a **Qwen3-0.6B**. L'ho sottoposto a fine-tuning con LoRA, quantizzato in GGUF ed eseguito con llama.cpp sullo smartphone. Il modello *scrive* la risposta token per token, come griglia compatta separata da tab. Sul Pixel 8 uno scontrino medio richiede circa 40 secondi.
 
-- **Scontrini 4 (discriminativo).** Il testo OCR va a un **encoder multilingue MiniLM da 107M di parametri** che *etichetta* ogni pezzo di testo: nome articolo, prezzo, sconto, totale e così via. Un insieme di regole deterministiche ricostruisce lo scontrino dalle etichette. Una seconda testa di encoder, piccola, che condivide la stessa tabella del vocabolario, assegna la categoria di ogni articolo. Entrambi girano come modelli ONNX. Sul Pixel 8 uno scontrino medio richiede **circa 300 millisecondi**.  
+- **Versione discriminativa.** Il testo OCR va a un **encoder** multilingue MiniLM da 107M di parametri che *etichetta* ogni pezzo di testo: nome articolo, prezzo, sconto, totale e così via. Un insieme di regole deterministiche ricostruisce lo scontrino dalle etichette. Un secondo encoder, che condivide con il primo l'embedding table', assegna la categoria di ogni articolo. Entrambi girano come modelli ONNX. Sul Pixel 8 uno scontrino medio richiede circa 300 millisecondi.
 
-Per documentare il lavoro che ho fatto seguendo una sorta di timeline, inizierò a spiegare da dove sono partito, dalla prima versione architetturale e come poi ho iniziato a fare fine tuning su di essa effettuando poi varie iterazioni di evaluation, correzioni, e nuovi esperimenti di training. 
+Il racconto segue l'ordine cronologico del lavoro, partendo dalla prima architettura e dalle iterazioni di valutazione e fine-tuning che l'hanno seguita.
 
-All'inizio sono partito da una classica architettura (generativa) che prevede l'utilizzo di **docTR** per estrarre il testo dallo scontrino, che poi viene letto da Qwen3 0.6B addestrato a leggere dati di scontrini, per produrre dati in JSON e catalogare voci di spesa.
+### Architettura (versione generativa)
+
+Sono partito da un'architettura generativa classica, in cui docTR estrae il testo dallo scontrino e Qwen3-0.6B, addestrato sugli scontrini, lo trasforma in un JSON con i campi e le voci di spesa già catalogate.
 
 ```mermaid
 flowchart TB
@@ -56,9 +64,9 @@ flowchart TB
 
 ### Dataset per il fine-tuning
 
-All'inizio, come base di partenza, ho usato [synthetic-receipts-ocr](https://huggingface.co/datasets/albertobarnabo/synthetic-receipts-ocr), un dataset pubblico di scontrini sintetici in più lingue disponibile su Hugging Face. Ne ho tenuto solo la parte italiana, circa 4.800 scontrini, ognuno con la sua immagine e l'annotazione dei campi da estrarre. Per evitare che il modello si abitui a un solo formato, ho aggiunto con uno script alcune variazioni di layout che negli scontrini veri si incontrano spesso: articoli acquistati più volte stampati su righe separate, a volte lontane tra loro, righe di subtotale, colonna dell'IVA e sconti.  
+Come base di partenza, ho usato [synthetic-receipts-ocr](https://huggingface.co/datasets/albertobarnabo/synthetic-receipts-ocr), un dataset pubblico di scontrini sintetici in più lingue disponibile su Hugging Face. Ne ho tenuto solo la parte italiana, circa 4.800 scontrini, ognuno con la sua immagine e l'annotazione dei campi da estrarre. Per evitare che il modello si abitui a un solo formato, ho aggiunto con uno script alcune variazioni di layout che negli scontrini veri si incontrano spesso: articoli acquistati più volte stampati su righe separate, a volte lontane tra loro, righe di subtotale, colonna dell'IVA e sconti.  
 
-Accanto a questi ho usato **CORD**, un dataset pubblico disponibile su Hugging Face con circa 1.000 scontrini indonesiani reali già annotati. Può sembrare strano addestrare su scontrini indonesiani un modello che deve leggere scontrini italiani, ma un layout diverso fa da contrappeso e aiuta il modello a generalizzare. Me ne sono accorto in un esperimento in cui ho provato a toglierlo: l'accuratezza sugli scontrini reali è crollata e il modello ha iniziato ad attaccare l'aliquota IVA ai nomi degli articoli.  
+Accanto a questi ho usato [**CORD**](https://huggingface.co/datasets/naver-clova-ix/cord-v2), un dataset pubblico disponibile su Hugging Face con circa 1.000 scontrini indonesiani reali già annotati. Può sembrare strano addestrare su scontrini indonesiani un modello che deve leggere scontrini italiani, ma un layout diverso fa da contrappeso e aiuta il modello a generalizzare. Me ne sono accorto in un esperimento in cui ho provato a toglierlo: l'accuratezza sugli scontrini reali è crollata e il modello ha iniziato ad attaccare l'aliquota IVA ai nomi degli articoli.  
 
 #### Com'è fatto un esempio di training
 
@@ -128,27 +136,27 @@ L'output è il JSON che il modello deve generare, indentato per leggibilità.
 
 ### Valutazione e iterazioni
 
-Per decidere se un modello è migliore del precedente uso un insieme di scontrini reali annotati a mano, che non entrano mai nel training. La metrica da usare per la valutazione è lo **scontrino corretto**: tutti gli articoli giusti per nome, quantità e prezzo, più il totale giusto. È una misura severa, ma è quella che conta nell'uso reale, perché uno scontrino con un solo articolo sbagliato va comunque corretto a mano. Accanto a questa misuro quanti articoli ricevono la categoria giusta.
+Per decidere se un modello è migliore del precedente uso un insieme di scontrini reali annotati a mano, che non entrano mai nel training. La metrica principale è lo **scontrino corretto**: tutti gli articoli giusti per nome, quantità e prezzo, più il totale giusto. È una misura severa, ma è quella che conta nell'uso reale, perché uno scontrino con un solo articolo sbagliato va comunque corretto a mano. Accanto a questa misuro quanti articoli ricevono la categoria giusta.
 
-#### 1. Primo fine-tuning
+#### Primo fine-tuning
 
-Senza addestramento Qwen3-0.6B sbaglia quasi tutti gli scontrini, quindi il fine-tuning è necessario. Al mix descritto sopra ho aggiunto tre dataset generati con script miei: scontrini nel formato del documento commerciale previsto dall'Agenzia delle Entrate, scontrini di vari tipi di negozio con la categoria di ogni articolo e ricevute del POS senza articoli. Il primo fine-tuning con LoRA, con output in JSON, porta il modello a leggere correttamente più della metà degli scontrini, mi è sembrato un buon riferimento da usare per migliorie future.
+Senza addestramento Qwen3-0.6B sbaglia quasi tutti gli scontrini, quindi il fine-tuning è indispensabile. Al mix descritto sopra ho aggiunto tre dataset generati con script miei: scontrini nel formato del documento commerciale previsto dall'Agenzia delle Entrate, scontrini di vari tipi di negozio con la categoria di ogni articolo e ricevute del POS senza articoli. Il primo fine-tuning con LoRA, con output in JSON, porta il modello a leggere correttamente più della metà degli scontrini. Da qui in poi è il riferimento con cui confronto le versioni successive.
 
-#### 2. Errori trovati e correzioni sui dati
+#### Errori trovati e correzioni sui dati
 
 Leggendo gli errori uno per uno sono emersi tre problemi. Il modello perdeva molti sconti. Inventava articoli su scontrini che non ne hanno, come le ricevute del POS. Sbagliava spesso categorie come bevande, casa e animali.
 
 Per ogni problema ho aggiunto ai dati esempi mirati: più sconti, più scontrini vuoti, rumore simile a quello dell'OCR, cataloghi di prodotti per le categorie. Sui dati sintetici il problema migliorava, ma sugli scontrini reali il modello peggiorava, perdendo scontrini corretti o categorie. Per questo non ho adottato nessuna di queste correzioni. Migliorare sui dati sintetici non garantisce di migliorare su quelli reali.
 
-#### 3. Distinguere i miglioramenti dal rumore
+#### Distinguere i miglioramenti dal rumore
 
 Riaddestrando lo stesso modello con seed diversi, i risultati cambiano da soli di qualche scontrino e di parecchi articoli di categoria. Da qui in poi ho considerato rumore ogni differenza di questa grandezza. Diversi miglioramenti che su un solo training sembravano buoni si sono rivelati casuali.
 
-#### 4. Reinforcement learning
+#### Reinforcement learning
 
 Per le categorie ho valutato anche **GRPO**, che avevo descritto [in un articolo precedente](https://bigghis.github.io/posts/POST-TRAINING-PPO-GRPO/). Sugli scontrini reali un margine di miglioramento c'era. Sui dati sintetici, gli unici utilizzabili per il training, il modello però sbagliava già pochissimo, quindi non aveva niente da imparare. Un tentativo fatto comunque ha peggiorato le categorie, così ho scartato il RL.
 
-#### 5. Da JSON a griglia, per la velocità
+#### Griglia alternativa al JSON
 
 Sul telefono il tempo di risposta dipende dal numero di token da generare. Nel JSON ogni articolo ripete chiavi, virgolette e parentesi. Ho riscritto gli stessi dati come griglia separata da tab, che accorcia la risposta in modo sensibile senza perdere accuratezza oltre il rumore.
 
@@ -163,24 +171,24 @@ TON SUP NAT G56X3+1⇥1⇥3.99⇥alimentari
 ⇥⇥⇥⇥⇥
 ```
 
-Data e ora mancano, quindi nella prima riga restano due celle vuote tra la partita IVA e la valuta. L'ultima riga è fatta solo di tabulazioni, perché nel testo letto dall'OCR non c'è nessuno dei sei campi finali. Rispetto al JSON spariscono i nomi delle chiavi, le virgolette e le parentesi, che il modello dovrebbe generare un token alla volta.
+Data e ora mancano, quindi nella prima riga restano due celle vuote tra la partita IVA e la valuta. L'ultima riga è fatta solo di tabulazioni, perché nel testo letto dall'OCR non c'è nessuno dei sei campi finali. Rispetto al JSON spariscono i nomi delle chiavi, le virgolette e le parentesi, che il modello dovrebbe generare un token alla volta. Sul telefono la generazione si accorcia così di qualche secondo.
 
-#### 6. Nomi abbreviati delle casse
+#### Nomi abbreviati delle voci di spesa
 
-Gli articoli di casa, cura della persona e animali restavano deboli, perché le casse stampano nomi abbreviati come `FINISH LAVAST.` che il modello non riconosceva. Ho creato un nuovo dataset con molti nomi di questo tipo presi da cataloghi di supermercati. Per l'addestramento ho usato anche esattamente il prompt dell'app. Il risultato complessivo è peggiorato e il nuovo errore più frequente sono diventati i piatti da ristorante scambiati per alimentari o bevande. Alcuni piccoli round di correzione mirata non hanno cambiato le cose oltre il rumore.
+Gli articoli di casa, cura della persona e animali restavano deboli, perché le casse stampano nomi abbreviati come `FINISH LAVAST.` che il modello non riconosceva. Ho creato un nuovo dataset con molti nomi di questo tipo presi da cataloghi di supermercati. Per l'addestramento ho usato anche lo stesso prompt dell'app. Il risultato complessivo è peggiorato e l'errore più frequente è diventato un altro, cioè i piatti da ristorante scambiati per alimentari o bevande. Alcuni piccoli round di correzione mirata non hanno cambiato le cose oltre il rumore.
 
 ### Quantizzazione e velocità
 
-Il modello addestrato e quantizzato a 6 bit, anche a 4 bit, gira sul telefono e funziona decentemente, anche quello a 4 bit. Scendere invece a 2 bit produce risultati sconfortanti e output malformattati, sia nelle versioni JSON che quelle tabulari. 
-Tuttavia generare la risposta token per token richiede circa 40 secondi per uno scontrino di medie dimensioni che è troppo per un utilizzo reale, bisogna decisamente trovare alternative valide!
+Quantizzato a 6 bit e anche a 4 bit, il modello gira sul telefono con un'accuratezza accettabile. A 2 bit invece i risultati crollano e l'output è spesso malformato, sia in JSON sia in griglia.
+Generare la risposta token per token richiede però circa 40 secondi per uno scontrino di medie dimensioni, un tempo troppo lungo per l'uso reale. Per questo serve assolutamente un approccio diverso.
 
 ### Architettura (versione discriminativa)
 
-Guardando le risposte di Qwen3 mi sono accorto che quasi ogni token generato è già presente nel testo OCR. Nome dell'articolo, prezzo e totale vengono copiati così come sono. Il modello impiega quindi decine di secondi a riscrivere un token alla volta qualcosa che ha già davanti. Il compito si può quindi riformulare. Invece di generare lo scontrino, basta indicare quale pezzo del testo è un nome di articolo, quale è un prezzo, quale è il totale e quale non serve. Questo approccio si chiama estrazione di informazioni per **classificazione di token** ed è lo stesso dei benchmark sugli scontrini come CORD e SROIE.
+Guardando le risposte di Qwen3 mi sono accorto che quasi ogni token generato è già presente nel testo OCR. Nome dell'articolo, prezzo e totale vengono letteralmente copiati così come sono. Il modello impiega quindi decine di secondi a riscrivere un token alla volta per copiare del testo che ha già davanti e metterlo in un JSON. Il compito si può allora riformulare. Invece di generare lo scontrino, basta indicare quale pezzo del testo è un nome di articolo, quale è un prezzo, quale è il totale e quale non serve. Questo approccio si chiama estrazione di informazioni per **classificazione di token**.
 
-L'idea mi è venuta dal progetto open source [newmean-ai/pii](https://github.com/newmean-ai/pii), che riconosce i dati personali in un testo con un modello di pochi milioni di parametri. Il modello è addestrato su oltre un milione di testi sintetici le cui etichette nascono insieme al testo. Lo stesso schema, un modello piccolo che etichetta più una fabbrica di dati già etichettati, si adatta bene agli scontrini.
+L'idea mi è venuta dal progetto open source [newmean-ai/pii](https://github.com/newmean-ai/pii), che riconosce i dati personali in un testo con un modello di pochi milioni di parametri. Il modello è addestrato su oltre un milione di testi sintetici le cui etichette nascono insieme al testo. Lo stesso schema, un modello piccolo che etichetta più una fabbrica di dati già etichettati, può essere adattato anche agli scontrini.
 
-La lettura della foto resta sempre affidata a docTR, quindi in partenza usiamo sempre lo stesso metodo per estrarre il testo dallo scontrino.
+La lettura della foto resta affidata a docTR, come nella versione generativa.
 
 ```mermaid
 flowchart TB
@@ -205,64 +213,102 @@ flowchart TB
 
 #### Encoder e decoder: due modi di usare un transformer
 
-Qwen3 e il modello che lo sostituisce sono entrambi **transformer**, cioè reti costruite impilando layer di attenzione e di feed-forward. In ogni layer ciascun token aggiorna la propria rappresentazione guardando gli altri token del testo. La differenza tra i due sta in quali token può guardare e in cosa si fa con l'uscita.
+Qwen3 e il modello che lo sostituisce sono entrambi **transformer**, reti fatte di layer in cui ogni token aggiorna la propria rappresentazione guardando gli altri token del testo. Cambia quali token può guardare e come si usa l'uscita.
 
-Qwen3 è un **decoder**. Ogni token vede solo quelli che lo precedono e l'uscita dell'ultimo serve a prevedere il token successivo. Per produrre una risposta il modello ripete questo passo una volta per ogni token generato, aggiungendo ogni volta in coda quello appena scritto. Uno scontrino in griglia richiede centinaia di passi in sequenza, ciascuno dei quali attraversa tutti i layer del modello.
+Qwen3 è un **decoder**: ogni token vede solo quelli precedenti e la rete produce la risposta un token alla volta. Uno scontrino in griglia richiede quindi centinaia di passaggi in sequenza attraverso tutto il modello.
 
-Un encoder, come BERT e i suoi derivati, legge invece l'intero testo in una volta e ogni token vede tutti gli altri, sia quelli prima sia quelli dopo. In uscita produce un vettore per ogni token, che lo descrive nel suo contesto. Per etichettare basta aggiungere sopra un layer lineare, la **testa di classificazione**, che trasforma ciascun vettore in una delle etichette possibili. Lo scontrino intero si etichetta così con un solo forward pass, cioè un solo passaggio attraverso la rete.
+Un encoder, come BERT, legge invece il testo intero in una volta e ogni token vede sia quelli prima sia quelli dopo. Per ogni token produce un vettore che una **testa di classificazione**, cioè un layer lineare, trasforma in un'etichetta. Lo scontrino si etichetta così con un solo passaggio attraverso la rete.
 
-Come encoder ho scelto [mMiniLMv2-L6-H384](https://huggingface.co/nreimers/mMiniLMv2-L6-H384-distilled-from-XLMR-Large), una versione multilingue di MiniLM ottenuta per **distillazione** da XLM-R Large, addestrando cioè un modello piccolo a imitare uno più grande. Ha 6 layer e vettori di dimensione 384, per un totale di 107M di parametri. Circa 96M di questi sono la tabella del vocabolario, che associa a ciascuno dei 250.000 token di XLM-R il suo vettore di partenza e a ogni token costa solo una lettura in memoria. I layer del transformer, quelli che eseguono i calcoli, hanno circa 11M di parametri contro i circa 440M di Qwen3-0.6B escluso il vocabolario.
+Come encoder ho scelto [mMiniLMv2-L6-H384](https://huggingface.co/nreimers/mMiniLMv2-L6-H384-distilled-from-XLMR-Large), una versione multilingue di MiniLM ottenuta per **distillazione** da XLM-R Large, cioè addestrata a imitare un modello più grande. Ha 6 layer e vettori di dimensione 384, per 107M di parametri in tutto. L'**embedding table**, cioè la tabella che rappresenta i 250.000 token possibili in formato vettoriale, occupa circa 96M di parametri, quasi tutto il modello. Per ogni token però basta leggerne una riga, senza effettuare calcoli. I calcoli avvengono nei layer del transformer, che hanno solo circa 11M di parametri contro i circa 440M di Qwen3-0.6B, embedding table esclusa.
 
-#### Il tagger: un'etichetta per ogni token
+#### Un'etichetta per ogni token
 
-Il primo encoder, il **tagger**, l'ho sottoposto a full fine-tuning, aggiornando tutti i pesi, per assegnare un'etichetta a ogni token del testo OCR. I campi da riconoscere sono gli stessi della griglia di Scontrini 3, più lo sconto. Per ogni campo ci sono due etichette secondo lo schema **BIO**: `B-` marca il primo token di un valore, `I-` i token successivi, `O` tutto quello che non interessa. Con 15 campi si arriva a 31 etichette. La distinzione tra `B-` e `I-` serve a separare valori vicini, così due nomi di articolo su righe consecutive restano due articoli distinti.
+Il primo encoder, il **tagger**, l'ho sottoposto a full fine-tuning, aggiornando tutti i pesi, per assegnare un'etichetta a ogni token del testo OCR. I campi da riconoscere sono gli stessi della griglia usata nella versione generativa tranne la categoria, che passa al categorizer, più lo sconto. Per ogni campo ci sono due etichette secondo lo schema **BIO**: `B-` marca il primo token di un valore, `I-` i token successivi, `O` tutto quello che non interessa. Con 15 campi si arriva a 31 etichette. La distinzione tra `B-` e `I-` serve a separare valori vicini, così due nomi di articolo su righe consecutive restano due articoli distinti.
 
-Prendiamo come esempio le righe `BISCOTTI D'AVENA 5,71`, `2 X 1,50` e `TOTALE 8,71`. Il simbolo `▁` indica l'inizio di una parola nel tokenizer di XLM-R.
+Come esempio prendo le righe `BISCOTTI D'AVENA 3,00`, `2 X 1,50` e `TOTALE 3,00`. Il simbolo `▁` indica l'inizio di una parola nel tokenizer di XLM-R.
 
 | Token | Etichetta |
 |:---|:---|
 | `▁B` `ISCO` `TTI` `▁D` `'` `AVE` `NA` | `B-ITEM_NAME`, poi `I-ITEM_NAME` |
-| `▁5` `,` `71` | `B-ITEM_PRICE`, poi `I-ITEM_PRICE` |
+| `▁3` `,` `00` | `B-ITEM_PRICE`, poi `I-ITEM_PRICE` |
 | `▁2` | `B-ITEM_QTY` |
 | `▁X` `▁1` `,` `50` | `O` |
 | `▁TOT` `ALE` | `O` |
-| `▁8` `,` `71` | `B-TOTAL`, poi `I-TOTAL` |
+| `▁3` `,` `00` | `B-TOTAL`, poi `I-TOTAL` |
 
-Due accorgimenti hanno reso il tagger adatto agli scontrini. Il tokenizer di XLM-R tratta l'a capo come uno spazio, ma su uno scontrino la riga è molto importante, perché nome e prezzo stanno sulla stessa riga e la quantità può trovarsi la riga dopo, per esempio. Ho quindi aggiunto al vocabolario un token speciale `<nl>` da inserire tra una riga e l'altra. L'encoder inoltre legge al massimo 512 token, perciò i pochi scontrini più lunghi si leggono in finestre che finiscono a fine riga e si sovrappongono in parte alla finestra precedente.
+Per adattare il tagger agli scontrini sono serviti due accorgimenti. Il tokenizer di XLM-R tratta l'a capo come uno spazio, ma su uno scontrino le righe sono molto importanti, perché nome e prezzo di un articolo stanno di solito sulla stessa riga. Per questo ho aggiunto al vocabolario un token `<nl>` che segna il passaggio da una riga all'altra. L'encoder legge inoltre al massimo 512 token, quindi i pochi scontrini più lunghi vengono divisi in finestre parzialmente sovrapposte, che si chiudono sempre a fine riga.
 
 #### Dalle etichette allo scontrino
 
-Un insieme di regole deterministiche ci permette di ricomporre lo scontrino dalle etichette che abbiamo generato.
+Un insieme di regole deterministiche ricompone lo scontrino a partire dalle etichette.
 Scorrendo il testo in ordine, ogni nome di articolo apre un nuovo articolo e il prezzo o lo sconto che segue gli assegna l'importo. Il segno dello sconto viene dall'etichetta e non dal testo, perché le casse lo stampano in modi diversi, come `2,99-` o senza segno. Una quantità va all'articolo sulla stessa riga, altrimenti a quello vicino per cui quantità per prezzo unitario dà il prezzo al centesimo. Le regole sono volutamente semplici perché vanno riscritte identiche nel codice dell'app.
 
-Prima di addestrare il tagger ho fatto passare attraverso le regole le etichette esatte dei dati di training, controllando di riottenere lo scontrino atteso. Il test ha fatto emergere dei bug nelle regole deterministiche prima che potessero confondersi con gli errori del modello.
+Prima di addestrare il tagger ho fatto passare attraverso le regole le etichette esatte dei dati di training, controllando di riottenere lo scontrino atteso. Il test ha fatto emergere dei bug nelle regole deterministiche ancora prima che potessero confondersi con gli errori del modello.
 
 #### Da dove vengono le etichette
 
-Per addestrare il tagger servono scontrini etichettati token per token, ma non ne esistono. Scriverne a mano migliaia non è fattibile, quindi ogni etichetta è prodotta in automatico.
+Scontrini etichettati token per token non esistono e scriverne a mano migliaia non è fattibile, quindi tutte le etichette sono prodotte in automatico.
 
-Il primo passo è stato riusare i dataset di Scontrini 3. Per ogni scontrino cerco nel testo OCR ciascun valore della risposta attesa, in modo esatto per i campi di testata e approssimato per i nomi rovinati dall'OCR. Tengo lo scontrino solo se trovo tutti i valori, così un valore mancato non diventa mai un falso `O`. Addestrato solo su questi dati, il tagger trovava bene gli articoli ma ne inventava molti nelle intestazioni e nelle ricevute del POS stampate dopo il totale. Ho aggiunto allora copie degli stessi scontrini con intestazioni e code realistiche, cioè indirizzi, telefoni, codici del terminale e punti fedeltà, tutte etichettate `O`.
+Ho iniziato dai dataset della versione generativa, cercando nel testo OCR i valori della risposta attesa e tenendo solo gli scontrini in cui li trovavo tutti. Il tagger addestrato così inventava però articoli nelle intestazioni e nelle ricevute del POS, quindi ho aggiunto copie degli scontrini con intestazioni e code realistiche etichettate `O`.
 
-Una prova con XLM-R base, un encoder più grande da 278M di parametri, non ha migliorato oltre il rumore. Il limite non era la dimensione del modello ma la varietà dei layout. Per aumentarla ho scritto un generatore nello stile del progetto PII, che compone scontrini con i tag già inseriti nel testo. Un parser trasforma poi i tag in etichette. Il generatore combina a caso tipo di negozio, nomi di prodotto, intestazioni di colonna, numero di articoli, sconti e ricevute del POS. Ho così prodotto 100.000 scontrini in tempi brevissimi. A questi ho applicato un rumore simile a quello dell'OCR, con lettere scambiate, nomi spezzati su due righe e prezzi spostati sulla riga successiva, che conserva le etichette esatte.
+Un encoder più grande, XLM-R base da 278M di parametri, non ha migliorato i risultati, perché il limite era la varietà dei layout. Per aumentarla ho scritto un generatore, sullo stile del progetto PII, che compone scontrini con i tag già inseriti nel testo. Ne ho prodotti 100.000, a cui ho aggiunto un rumore simile a quello dell'OCR. Trasformarli in foto da far leggere a docTR non ha aiutato, perché le foto risultavano più pulite di quelle vere. Gli ultimi errori, come una riga `VENDITA *NS` scambiata per un articolo, li ho corretti con qualche migliaio di esempi mirati.
 
-Ho provato anche a disegnare gli scontrini generati come foto, con prospettiva, pieghe della carta, ombre e sfocatura, per poi farli leggere a docTR. Le foto ottenute erano però più pulite di quelle reali e non hanno portato miglioramenti. Gli errori rimasti sugli scontrini reali riguardavano soprattutto i confini, come un nome che si allarga fino a includere altro testo o una riga come `VENDITA *NS` trattata da articolo. Su questi casi ho aggiunto qualche migliaio di esempi mirati.
-
-Il tagger finale è addestrato su circa 124.000 scontrini sintetici e un training completo richiede circa 8 minuti su una RTX 3090. Rispetto a Qwen3 legge un po' meno scontrini completamente corretti, perché aggiunge ancora qualche articolo di troppo quando l'OCR è disordinato. Trova però più articoli e più sconti e non inventa articoli sulle ricevute vuote. Non può nemmeno inventare un importo, perché ogni valore è un pezzo del testo OCR.
+Il tagger finale è addestrato su circa 124.000 scontrini sintetici in circa 8 minuti su una RTX 3090. Rispetto a Qwen3 ottiene un po' meno scontrini completamente corretti, perché con un OCR disordinato aggiunge qualche articolo di troppo. In compenso trova più articoli e più sconti, non inventa articoli sulle ricevute vuote e non può inventare importi, perché ogni valore è un pezzo del testo OCR.
 
 #### Il categorizer
 
-Prima di addestrare un modello per le categorie ho provato una regola di due righe. Se nel testo compare una parola da ristorante, come `RISTOR`, `PIZZER` o `COPERTO`, tutti gli articoli sono ristorazione, altrimenti sono alimentari, salvo i sacchetti che vanno in altro. Questa regola indovina le categorie quanto Qwen3. Sugli scontrini reali infatti la categoria dipende soprattutto dal tipo di documento, ristorante o negozio. Gli errori che restano riguardano gli articoli non alimentari del supermercato, stampati con nomi abbreviati come `FINISH LAVAST.`. Al categorizer servono quindi due capacità: riconoscere il tipo di scontrino dal testo intero e conoscere le abbreviazioni delle casse.
+Prima di addestrare un modello per le categorie ho provato una regola di due righe: se nel testo compare una parola da ristorante, come `RISTOR` o `PIZZER`, tutti gli articoli sono ristorazione, altrimenti alimentari, tranne i sacchetti che vanno in altro. La regola ottiene gli stessi risultati di Qwen3, perché sugli scontrini reali la categoria dipende soprattutto dal tipo di scontrino, ristorante o negozio. Sbaglia invece gli articoli non alimentari del supermercato, spesso stampati con nomi abbreviati. Il categorizer deve quindi riconoscere sia il tipo di scontrino sia gli articoli con il nome abbreviato.
 
-Anche il categorizer è un encoder e parte dai pesi del tagger, che conosce già il testo degli scontrini. La tabella del vocabolario resta congelata e condivisa con il tagger, mentre i layer del transformer vengono di nuovo sottoposti a fine-tuning. Il categorizer legge le stesse finestre di token del tagger e per ogni articolo trovato calcola due medie. La media dei vettori dei token del nome descrive l'articolo, la media dei vettori dell'intera finestra descrive il tipo di scontrino, cioè lo stesso segnale sfruttato dalla regola. Le due medie affiancate passano per un layer lineare con 11 uscite, una per categoria. Gli sconti prendono la categoria dell'articolo sopra di loro.
+Anche il categorizer è un encoder e parte dai pesi del tagger, che conosce già il testo degli scontrini. L'embedding table resta congelata e condivisa con il tagger, mentre i layer del categorizer vengono riaddestrati. Per ogni articolo il categorizer calcola due medie di vettori: quella dei token del nome che descrive l'articolo, quella dell'intera finestra che descrive il tipo di scontrino. Un layer lineare le combina e sceglie una delle 11 categorie. Gli sconti prendono la categoria dell'articolo precedente.
 
-Per i dati di training non ho usato un altro LLM. Ho costruito un lessico di circa 35.000 nomi di articoli, ciascuno con la sua categoria e i tipi di negozio in cui vale, partendo da cataloghi di prodotti e dall'assortimento di un supermercato con i reparti mappati a mano sulle 11 categorie. Uno script imita le abbreviazioni delle casse, per cui `DENTIFRICIO` diventa `DENT.` con la marca davanti e il formato in fondo, come `500G` o `X6`. Alcuni nomi cambiano categoria con il negozio: acqua, birra e caffè sono bevande al supermercato e ristorazione al bar. Con il lessico ho riempito gli scontrini del generatore del tagger. In un terzo di questi il nome dell'esercente non rivela il tipo di negozio, così il modello deve dedurlo dal resto del testo. Gli articoli di training sono quelli trovati dal tagger e non quelli delle etichette esatte, perché nell'app il categorizer riceve nomi a volte troncati o allargati.
+Per i dati di training non ho usato un LLM ma un lessico di circa 35.000 nomi di articoli con la loro categoria, ricavato da cataloghi di prodotti vari e dall'assortimento di un supermercato. Uno script imita le abbreviazioni delle casse, per cui `DENTIFRICIO` diventa `DENT.`. Alcuni nomi cambiano categoria con il negozio, come il caffè, che è una bevanda al supermercato e ristorazione al bar. Con il lessico ho riempito gli scontrini del generatore del tagger. In un terzo di questi il nome dell'esercente non rivela il tipo di negozio, che il modello deve dedurre dal resto del testo. Come input uso gli articoli trovati dal tagger e non quelli esatti, perché nell'app il categorizer riceve nomi a volte troncati o allargati.
 
-Sugli scontrini di valutazione il categorizer raggiunge Qwen3 e riconosce gran parte degli articoli non alimentari che la regola sbagliava. Su un lotto di scontrini reali nuovi però scende parecchio, pur restando sopra la regola. Pizzerie, un agriturismo e il ristorante di un negozio di mobili non contengono nessuna parola da ristorante. Il lessico sintetico, inoltre, non si è trasferito a negozi mai visti. Per questo nell'app il categorizer è affiancato da una memoria delle correzioni. Quando l'utente cambia la categoria di un articolo, l'app ricorda la coppia esercente e nome dell'articolo e la applica agli scontrini successivi.
+Sugli scontrini di valutazione il categorizer raggiunge Qwen3 e corregge gran parte degli errori della regola sugli articoli non alimentari. Su un lotto di scontrini reali nuovi però scende parecchio, pur restando sopra la regola. Alcuni locali, come pizzerie e agriturismi, non contengono parole da ristorante. Il lessico sintetico inoltre non copre i negozi mai visti. Per questo nell'app il categorizer è affiancato da una memoria delle correzioni: quando l'utente cambia la categoria di un articolo, l'app ricorda la scelta per quell'articolo di quell'esercente e la riapplica agli scontrini successivi.
 
 #### Dal training all'app
 
-Tagger e categorizer sono esportati in ONNX e girano con ONNX Runtime. La tabella del vocabolario, la parte più pesante, è identica nei due modelli e viene salvata una sola volta, quantizzata a 8 bit. I due corpi restano invece in fp32. La quantizzazione int8 standard su tutte le moltiplicazioni di matrici rompeva il tagger, che perdeva più di metà degli scontrini corretti. La causa erano le proiezioni di uscita dei feed-forward, che dopo l'attivazione GELU ricevono i valori più estremi. Tenendo quelle in fp32 il tagger torna quasi al livello originale, ma il guadagno di velocità è piccolo e ho lasciato fp32 come default.
+Tagger e categorizer sono esportati in ONNX e girano con ONNX Runtime. L'embedding table, la parte più pesante, è identica nei due modelli e viene salvata una sola volta, quantizzata a 8 bit. I due corpi restano invece in fp32. La quantizzazione int8 standard su tutte le moltiplicazioni di matrici rompeva il tagger, che perdeva più di metà degli scontrini corretti. La causa erano le proiezioni di uscita dei feed-forward, che dopo l'attivazione GELU ricevono i valori più estremi. Tenendo quelle in fp32 il tagger torna quasi al livello originale, ma il guadagno di velocità è piccolo e ho lasciato fp32 come default.
 
-Tokenizer, finestre, decodifica delle etichette, regole di ricostruzione e medie del categorizer sono riscritti nel codice dell'app. Un test di parità contro la versione Python dà etichette, scontrini e categorie identiche, quindi le misure fatte sul PC valgono anche sul telefono. Sul Pixel 8 uno scontrino medio richiede circa 300 millisecondi dopo l'OCR, circa cento volte meno di Scontrini 3.
+Tokenizer, finestre, decodifica delle etichette, regole di ricostruzione e medie del categorizer sono riscritti nel codice dell'app. Un test di parità contro la versione Python dà etichette, scontrini e categorie identiche, quindi le misure fatte sul PC valgono anche sul telefono. Sul Pixel 8 uno scontrino medio richiede circa 300 millisecondi dopo l'OCR, più di cento volte meno della versione generativa.
+
+### Lezioni imparate
+
+Le cose che mi porto via da questo progetto riguardano più il metodo che i singoli modelli.
+
+#### Adattare il compito all'hardware
+
+Passare dal JSON alla griglia e quantizzare Qwen3 hanno tolto qualche secondo, ma il tempo per scontrino restava lontano da quello accettabile per un'app. Il cambiamento è arrivato guardando l'output invece del modello. Quasi tutta la risposta era una copia dell'input, quindi il compito era etichettare il testo e non generarlo. Questa riformulazione ha permesso di usare un modello molto più piccolo, che legge lo scontrino in un solo passaggio e per costruzione non può inventare importi. Prima di comprimere o accelerare un modello conviene chiedersi se il compito richiede di generare testo.
+
+#### Sul telefono la velocità cambia il prodotto
+
+La versione discriminativa legge correttamente un po' meno scontrini completi di quella generativa, eppure è quella che uso nell'app. Ogni scontrino passa comunque dalla schermata di revisione, dove un articolo sbagliato si corregge con pochi tocchi. L'attesa invece si paga su ogni scontrino, consuma batteria, scalda il telefono e rende impraticabile importare molti scontrini insieme dalla galleria. Su un dispositivo mobile un modello un po' meno preciso ma immediato si è rivelato più utile di uno più preciso ma lento.
+
+#### Gli scontrini reali sono l'unico giudice
+
+Quasi ogni correzione fatta sui dati ha migliorato i risultati sui dati sintetici, ma molte hanno peggiorato quelli sugli scontrini reali. Il caso più evidente è il categorizer, che sugli scontrini di valutazione raggiungeva Qwen3 e su un lotto di scontrini nuovi è sceso parecchio. Gli scontrini reali però si consumano. Ogni volta che li uso per scegliere tra due idee smettono un po' di essere un test indipendente, perché le scelte finiscono per adattarsi a loro. Per una conferma pulita serve un lotto mai visto prima, da aprire una volta sola.
+
+#### Decidere prima di guardare i risultati
+
+Dopo aver visto quanto cambiano i risultati tra un seed e l'altro, ho preso l'abitudine di scrivere prima di ogni training la soglia che il nuovo modello deve superare per sostituire il precedente. Questa pratica si chiama **pre-registrazione** ed evita di convincersi a posteriori che un risultato incerto sia un miglioramento. Più di una modifica che sembrava promettente non ha superato la soglia e, ripetendo il training con altri seed, si è rivelata rumore oppure dannosa sugli scontrini reali. Senza una soglia fissata in anticipo l'avrei adottata.
+
+#### Verificare che il RL abbia qualcosa da imparare
+
+Il reinforcement learning rinforza le risposte giuste tra quelle che il modello genera da solo. Una verifica con **pass@k**, che controlla se almeno una tra k risposte campionate è corretta, richiede pochi minuti e dice quanto margine c'è. Se il modello non trova mai la risposta giusta, il RL non ha niente da premiare. Se la trova sempre, non ha niente da correggere. Nel mio caso gli errori di estrazione dipendevano dall'OCR e non dal modello, mentre sulle categorie i dati sintetici erano già risolti quasi del tutto. L'unico training con GRPO fatto comunque lo ha confermato.
+
+#### Cercare l'errore fuori dal modello
+
+Diversi problemi che sembravano limiti del modello erano errori intorno al modello. Una perdita di accuratezza che attribuivo alla quantizzazione era causata da un context troppo corto, che troncava gli scontrini lunghi e produceva output non valido. Una loss che diventava NaN dipendeva da pesi caricati in fp16, una precisione in cui l'epsilon di AdamW si arrotonda a zero. Il controllo delle regole sulle etichette esatte, descritto in [Dalle etichette allo scontrino](#dalle-etichette-allo-scontrino), ha trovato bug nella ricostruzione prima ancora di addestrare il tagger. Da allora, quando un risultato peggiora, controllo prima i dati, il context e il codice che circonda il modello.
+
+#### Le etichette si possono costruire
+
+Per il tagger non esisteva nessuno scontrino etichettato token per token e annotarne a mano abbastanza non era fattibile. Tutte le etichette sono nate da script. Una parte viene dall'allineamento tra le risposte dei dataset esistenti e il testo OCR, la maggior parte da un generatore che compone scontrini con i tag già inseriti nel testo. Quando il compito ha una struttura regolare, scrivere un generatore costa meno che annotare e permette di produrre esempi mirati proprio sui casi in cui il modello sbaglia.
+
+#### Partire da una baseline semplice
+
+Prima di addestrare il categorizer ho provato una regola di poche righe, che sulle categorie ha ottenuto gli stessi risultati di Qwen3. Oltre a fissare un riferimento da battere, la regola ha mostrato che la categoria dipende soprattutto dal tipo di scontrino e solo in parte dal nome dell'articolo. Da questa osservazione è nata l'architettura del categorizer, che guarda sia il nome dell'articolo sia l'intera finestra di testo.
+
+#### La quantizzazione non colpisce tutti i layer allo stesso modo
+
+Con l'encoder la quantizzazione int8 standard ha rotto il tagger, ma il danno era concentrato in pochi layer, le proiezioni di uscita dei feed-forward. Tenendo solo quelli in fp32 il tagger è tornato quasi al livello originale. Quando la quantizzazione rompe un modello conviene cercare quali layer soffrono di più, invece di rinunciare alla quantizzazione in blocco.
 
 
