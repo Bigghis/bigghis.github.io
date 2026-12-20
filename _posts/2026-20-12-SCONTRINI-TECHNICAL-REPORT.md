@@ -12,7 +12,7 @@ math: false
 
 _Questo articolo è disponibile anche in [inglese](https://bigghis.github.io/posts/RECEIPTS-TECHNICAL-REPORT/)._
 
-Ho creato un'app per smartphone che cataloga gli scontrini a partire dalle loro foto. Funziona offline, senza scambiare dati con l'esterno. Nella versione finale elabora uno scontrino in poco più di due secondi.
+Ho creato un'app per smartphone che cataloga gli scontrini a partire dalle loro foto. Funziona offline, senza scambiare dati con l'esterno :). Nella versione finale elabora uno scontrino in poco più di due secondi.
 
 ![Scontrini app](/assets/images/scontrini/intro.jpg){: width="360"}
 
@@ -25,7 +25,7 @@ Con questi dati è semplice costruire statistiche e grafici.
 
 La lettura della foto, l'individuazione dei dati e la loro catalogazione sono affidate a reti neurali, affiancate da poche regole scritte a mano.
 
-Avendo come vincolo principale di non usare modelli in cloud e potendo sfruttare solo la potenza relativamente ridotta di uno smartphone, è stato necessario fin da subito usare modelli piccoli, ben addestrati e soprattutto veloci, perché le elaborazioni troppo lunghe consumano batteria e anche la pazienza dell'utente.
+Avendo come vincolo principale di non usare modelli in cloud e potendo sfruttare solo la potenza relativamente ridotta di uno smartphone, è stato necessario fin da subito usare modelli piccoli, ben addestrati e soprattutto veloci, perché le elaborazioni troppo lunghe consumano batteria e anche la pazienza dell'utente 😅
 
 Per estrarre il testo dalle foto ho usato **docTR**, una libreria OCR open source con due reti: `db_mobilenet_v3_large` trova le zone di testo e `crnn_vgg16_bn` ne legge i caratteri. Le ho usate già addestrate ed esportate in ONNX. Sullo smartphone leggono uno scontrino in meno di 2 secondi.
 

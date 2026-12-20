@@ -12,7 +12,7 @@ math: false
 
 _This article is also available in [Italian](https://bigghis.github.io/posts/SCONTRINI-TECHNICAL-REPORT/)._
 
-I built a smartphone app that catalogs receipts from their photos. It works offline, without exchanging data with the outside world. In its final version it processes a receipt in just over two seconds.
+I built a smartphone app that catalogs receipts from their photos. It works offline, without exchanging data with the outside world :). In its final version it processes a receipt in just over two seconds.
 
 ![Scontrini app](/assets/images/scontrini/intro.jpg){: width="360"}
 
@@ -25,7 +25,7 @@ With this data it is easy to build statistics and charts.
 
 Reading the photo, finding the data and cataloging it are handled by neural networks, supported by a few hand-written rules.
 
-My main constraint was to avoid cloud models and rely only on the relatively limited power of a smartphone. From the start this meant small, well-trained and above all fast models, because long processing drains both the battery and the user's patience.
+My main constraint was to avoid cloud models and rely only on the relatively limited power of a smartphone. From the start this meant small, well-trained and above all fast models, because long processing drains both the battery and the user's patience 😅
 
 To extract the text from the photos I used **docTR**, an open source OCR library with two networks: `db_mobilenet_v3_large` finds the text regions and `crnn_vgg16_bn` reads their characters. I used them pretrained and exported to ONNX. On the smartphone they read a receipt in under 2 seconds.
 
