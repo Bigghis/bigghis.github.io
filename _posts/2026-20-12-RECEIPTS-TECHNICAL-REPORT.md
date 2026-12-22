@@ -83,6 +83,7 @@ Paese: IT
 Estrai i campi dello scontrino. Rispondi SOLO con un JSON valido con queste chiavi:
 - merchant: nome dell'esercente.
 - tax_id: partita IVA, solo se è stampata (riga "P.IVA"); altrimenti null.
+- date, time: data e ora come stampate.
 - lines: lista delle voci, ognuna {name, qty, price, category}
   - category: una sola tra alimentari, bevande, ristorazione, cura persona, casa,
     abbigliamento, elettronica, salute, animali, trasporti, altro.
